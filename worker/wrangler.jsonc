@@ -1,0 +1,63 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // このファイルは公開用のひな形です。wrangler.local.jsonc にコピーして、そちらに自分の値を入れてください（DEPLOY.md の手順 1）。
+  // wrangler.local.jsonc は .gitignore に入っているので、自分の ID が公開されることはありません。
+  "name": "gpt-live-tsuyosa-meter",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-25",
+
+  // 画面（index.html と lab.html）。/api/ だけ Worker が受け持ちます
+  "assets": {
+    "directory": "../public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+
+  // OpenAI への OIDC バインディング。API キーは使いません（DEPLOY.md の手順 4）。
+  // 1 回目のデプロイは Worker ID を決めるためのものなので、このブロックをコメントアウトしてから行います。
+  "federated_credentials": [
+    {
+      "binding": "OPENAI",
+      "provider": "openai",
+      "identity_provider_id": "<Workload Identity Provider の ID>",
+      "service_account_id": "<サービスアカウントの ID>"
+    }
+  ],
+
+  // 利用記録、1 日の上限、撮影の記録（DEPLOY.md の手順 2）
+  "d1_databases": [
+    { "binding": "DB", "database_name": "gpt-live-tsuyosa-meter", "database_id": "<database_id>" }
+  ],
+
+  // 撮影した画像（captures/）と、高精度な追跡のモデル（models/）の置き場（DEPLOY.md の手順 2）
+  "r2_buckets": [
+    { "binding": "BUCKET", "bucket_name": "gpt-live-tsuyosa-meter" }
+  ],
+
+  // 毎日 03:20（日本時間）に、期限切れの一時データを整理します
+  "triggers": { "crons": ["20 18 * * *"] },
+
+  "vars": {
+    // Cloudflare Access（必須）。空のままだと /api/ はすべて 503 を返します（DEPLOY.md の手順 3）
+    // 例: "myteam.cloudflareaccess.com" と、Access のアプリの「Application Audience (AUD) Tag」
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": "",
+    // 画像を見て特徴を答えるモデル
+    "SCAN_MODEL": "gpt-6-luna",
+    // 1 日の上限（全員の合計）。0 は上限なし
+    "DAILY_MAX_MINUTES": "60",
+    "DAILY_MAX_SESSIONS": "30",
+    "DAILY_MAX_SCANS": "1000",
+    "DAILY_MAX_CAPTURES": "1000",
+    // 撮影した画像を残す日数。0 は自動で消しません
+    "CAPTURE_RETENTION_DAYS": "0",
+    // 「1 日」の区切りに使うタイムゾーン
+    "TIMEZONE": "Asia/Tokyo"
+  },
+
+  // シークレットは使いません（OPENAI_API_KEY も不要です）
+  "observability": {
+    "enabled": true,
+    "traces": { "enabled": true }
+  }
+}

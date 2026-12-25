@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>ツヨサ計</title>
+<meta name="description" content="カメラやテレビに映った相手の戦闘力を測る計器">
+<meta name="theme-color" content="#F7F8F5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0B1836" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ツヨサ計">
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/icon-180.png">
+<link rel="stylesheet" href="/fonts/fonts.css">
+<link rel="stylesheet" href="/css/app.css">
+<script type="module" src="/js/main.js"></script>
+</head>
+<body data-state="idle">
+<svg hidden aria-hidden="true">
+  <symbol id="i-album" viewBox="0 0 24 24"><path d="M4.5 7.5h11.2v12H4.5z"/><path d="M8.2 7.2V4.5h11.3v12h-3.4"/><path d="m4.8 16.6 3.3-3.4 2.4 2.3 1.9-1.8 3 2.9"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9M17.5 7H20M4 12h2.5M11 12h9M4 17h7M15.5 17H20"/><circle cx="15.2" cy="7" r="2.2"/><circle cx="8.7" cy="12" r="2.2"/><circle cx="13.2" cy="17" r="2.2"/></symbol>
+  <symbol id="i-shutter" viewBox="0 0 24 24"><path d="M4 8.2h3.4L9 5.8h6l1.6 2.4H20v10H4z"/><circle cx="12" cy="13" r="3.3"/></symbol>
+  <symbol id="i-rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="3.4" class="fill"/></symbol>
+  <symbol id="i-voice" viewBox="0 0 24 24"><path d="M4.5 9.8v4.4h3l4 3.3V6.5l-4 3.3z"/><path d="M14.8 9.2a4 4 0 0 1 0 5.6M17.2 6.9a7.3 7.3 0 0 1 0 10.2"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4.5 9.8v4.4h3l4 3.3V6.5l-4 3.3z"/><path d="m15.3 9.7 4.6 4.6M19.9 9.7l-4.6 4.6"/></symbol>
+  <symbol id="i-flip" viewBox="0 0 24 24"><path d="M4 9.5 7 6.5l3 3M7 7v7.5a3 3 0 0 0 3 3h2.5M20 14.5l-3 3-3-3M17 17V9.5a3 3 0 0 0-3-3h-2.5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4.5v10.5M7.5 11 12 15.5 16.5 11M5 19.5h14"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7.5h14M9.5 7.2V5h5v2.2M7 7.8l.8 11.7h8.4L17 7.8M10.3 10.8v5.5M13.7 10.8v5.5"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V4.5M8 8l4-3.8L16 8M6.5 11.5H5v8h14v-8h-1.5"/></symbol>
+</svg>
+
+<div class="instrument">
+  <header class="crown">
+    <h1><span class="brand" id="brand">ツヨサ計</span></h1>
+    <p class="status" id="status" role="status"><i class="lamp" aria-hidden="true"></i><span id="statusText">待機中</span></p>
+    <p class="clock" id="clock" hidden></p>
+  </header>
+
+  <main class="window" id="window">
+    <video id="video" playsinline muted autoplay aria-label="カメラの映像"></video>
+    <canvas id="stage" hidden aria-label="体験用の動く絵"></canvas>
+    <canvas id="hud" aria-hidden="true"></canvas>
+    <ul class="unseen" id="readout" aria-live="polite" aria-label="計測の結果"></ul>
+
+    <section class="start" id="start" aria-label="はじめに">
+      <div class="dial" id="dial"></div>
+      <div class="start-keys">
+        <button class="key-start" id="startButton" type="button">計測をはじめる</button>
+        <button class="key-quiet" id="demoButton" type="button">カメラを使わずに体験する</button>
+      </div>
+      <p class="fine" id="startNote">映像と音声は OpenAI に送られます。数値は遊びです。</p>
+    </section>
+
+    <div class="captions" id="captions" aria-hidden="true"></div>
+    <button class="key-talk" id="talk" type="button" hidden>押して話す</button>
+    <div class="notice" id="notice" role="alert" hidden><p id="noticeText"></p><button id="noticeAction" type="button" hidden></button><button class="notice-close" id="noticeClose" type="button" aria-label="閉じる"><svg><use href="#i-close"/></svg></button></div>
+  </main>
+
+  <nav class="face" aria-label="操作">
+    <div class="keys">
+      <button class="key" id="albumButton" type="button"><span class="slot" id="albumSlot"><svg><use href="#i-album"/></svg></span><span class="label">アルバム</span></button>
+      <button class="key" id="photoButton" type="button" disabled><span class="slot"><svg><use href="#i-shutter"/></svg></span><span class="label">写真</span></button>
+      <button class="key key-main" id="mainButton" type="button" aria-label="計測をはじめる"><span class="slot" aria-hidden="true"><i></i></span></button>
+      <button class="key" id="recButton" type="button" disabled><span class="slot"><svg><use href="#i-rec"/></svg></span><span class="label" id="recLabel">録画</span></button>
+      <button class="key" id="settingsButton" type="button"><span class="slot"><svg><use href="#i-gear"/></svg></span><span class="label">設定</span></button>
+    </div>
+    <div class="switches">
+      <button class="switch" id="sourceButton" type="button" aria-haspopup="menu" aria-expanded="false"><svg><use href="#i-flip"/></svg><span id="sourceLabel">背面カメラ</span></button>
+      <fieldset class="rocker" id="langSwitch"><legend class="unseen">メーターの表示</legend>
+        <label><input type="radio" name="lang" value="ja" checked><span>日本語</span></label><label><input type="radio" name="lang" value="en"><span lang="en">English</span></label></fieldset>
+      <button class="switch" id="speechButton" type="button" aria-pressed="true"><svg><use href="#i-voice"/></svg><span id="speechLabel">声 入</span></button>
+    </div>
+    <div class="menu" id="sourceMenu" role="menu" aria-label="映すもの" hidden></div>
+  </nav>
+</div>
+
+<dialog class="sheet" id="settings" aria-labelledby="settingsTitle">
+  <form method="dialog" class="sheet-head"><h2 id="settingsTitle">設定</h2><button class="sheet-close" aria-label="設定を閉じる"><svg><use href="#i-close"/></svg></button></form>
+  <div class="sheet-body">
+    <section><h3>計測</h3>
+      <label class="row"><span>人の年代・性別・体格を推定する<small>切ると、人は武器と構えだけで測ります。</small></span><input type="checkbox" role="switch" data-setting="estimatePerson"></label>
+      <label class="row"><span>映像が大きく変わったら、もう一度見てもらう<small>GPT-Live が相手を見落とすときに入れてください。</small></span><input type="checkbox" role="switch" data-setting="nudge"></label>
+      <label class="row"><span>メーターの追いかけ方<small id="trackingNote">この端末で使える方法を調べています。</small></span><select data-setting="tracking"><option value="auto">高精度を優先</option><option value="standard">標準</option></select></label>
+    </section>
+    <section><h3>撮影</h3>
+      <label class="row"><span>計測した瞬間に撮影する<small id="storageNote">撮影した画像はアルバムに残ります。</small></span><input type="checkbox" role="switch" data-setting="autoCapture"></label>
+    </section>
+    <section><h3>声と音</h3>
+      <label class="row"><span>声の種類<small>次に計測を始めたときから変わります。</small></span><select data-setting="voice" id="voiceSelect"></select></label>
+      <label class="row"><span>話しかけ方<small>テレビを見るときは「押して話す」にすると、番組の音声に反応しません。</small></span><select data-setting="micMode"><option value="open">いつも聞く</option><option value="hold">押して話す</option><option value="off">聞かない</option></select></label>
+      <label class="row" id="micRow" hidden><span>マイク</span><select data-setting="micId" id="micSelect"></select></label>
+      <label class="row"><span>返事の早さ<small>次に計測を始めたときから変わります。</small></span><select data-setting="eagerness"><option value="low">ゆっくり</option><option value="medium">ふつう</option><option value="high">早め</option></select></label>
+      <label class="row"><span>字幕を出す</span><input type="checkbox" role="switch" data-setting="captions"></label>
+      <label class="row"><span>効果音を鳴らす</span><input type="checkbox" role="switch" data-setting="sound"></label>
+    </section>
+    <section><h3>終わり方</h3>
+      <label class="row"><span>終了タイマー<small>止め忘れても、この時間で計測を終えます。</small></span><select data-setting="timer" data-number><option value="0">なし</option><option value="5">5分</option><option value="10">10分</option><option value="15">15分</option><option value="30">30分</option><option value="60">60分</option></select></label>
+      <label class="row"><span>計測中は画面を消さない</span><input type="checkbox" role="switch" data-setting="keepAwake"></label>
+      <label class="row"><span>切れたら自動でつなぎ直す</span><input type="checkbox" role="switch" data-setting="autoReconnect"></label>
+    </section>
+    <section><h3>今日の利用</h3>
+      <dl class="facts" id="limits"><div><dt>利用時間</dt><dd id="limitTime">―</dd></div><div><dt>回数</dt><dd id="limitSessions">―</dd></div><div><dt>計測</dt><dd id="limitScans">―</dd></div><div><dt>撮影の保存</dt><dd id="limitCaptures">―</dd></div></dl>
+      <p class="hint" id="limitNote">上限は Worker の設定で変えられます。</p>
+      <div class="row-keys"><button type="button" class="plain" id="checkButton">接続を確かめる</button><a class="plain" href="/lab.html">この端末を調べる</a><button type="button" class="plain" id="journalButton">動作の記録をコピー</button></div>
+      <p class="hint" id="checkResult" role="status"></p>
+    </section>
+  </div>
+</dialog>
+
+<dialog class="album" id="album" aria-labelledby="albumTitle">
+  <header class="album-head"><h2 id="albumTitle">アルバム</h2><p id="albumCount" role="status"></p><button class="sheet-close" id="albumClose" type="button" aria-label="アルバムを閉じる"><svg><use href="#i-close"/></svg></button></header>
+  <div class="album-tools">
+    <fieldset class="tabs" id="albumKind"><legend class="unseen">写っている相手で絞り込む</legend>
+      <label><input type="radio" name="kind" value="" checked><span>すべて</span></label><label><input type="radio" name="kind" value="person"><span>人</span></label><label><input type="radio" name="kind" value="animal"><span>動物</span></label><label><input type="radio" name="kind" value="character"><span>キャラクター</span></label></fieldset>
+    <fieldset class="tabs" id="albumSort"><legend class="unseen">並べ方</legend><label><input type="radio" name="sort" value="time" checked><span>新しい順</span></label><label><input type="radio" name="sort" value="power"><span>強い順</span></label></fieldset>
+    <button type="button" class="plain" id="albumPick" aria-pressed="false">選ぶ</button>
+  </div>
+  <div class="album-body" id="albumBody" tabindex="-1"></div>
+  <footer class="album-foot" id="albumFoot" hidden><p id="albumPicked" role="status">0 枚を選択</p><button type="button" class="plain" id="albumAll">表示中をすべて選ぶ</button><button type="button" class="plain" id="albumZip">ZIP で保存</button><button type="button" class="plain danger" id="albumDelete">削除</button></footer>
+</dialog>
+
+<dialog class="viewer" id="viewer" aria-labelledby="viewerTitle">
+  <figure><img id="viewerImage" alt=""><figcaption><h2 id="viewerTitle"></h2><div id="viewerReadings"></div><p id="viewerTime"></p>
+    <div class="row-keys"><button type="button" class="plain" id="viewerSave"><svg><use href="#i-down"/></svg>保存</button><button type="button" class="plain" id="viewerShare" hidden><svg><use href="#i-share"/></svg>共有</button><button type="button" class="plain danger" id="viewerDelete"><svg><use href="#i-trash"/></svg>削除</button></div>
+    <section id="viewerHistory" hidden><h3>同じ相手の変化</h3><ol id="viewerSteps"></ol></section></figcaption></figure>
+  <button class="sheet-close" id="viewerClose" type="button" aria-label="写真を閉じる"><svg><use href="#i-close"/></svg></button>
+</dialog>
+
+<dialog class="clip" id="clip" aria-labelledby="clipTitle">
+  <h2 id="clipTitle">録画できました</h2><video id="clipVideo" controls playsinline></video><p class="hint" id="clipNote"></p>
+  <div class="row-keys"><button type="button" class="plain strong" id="clipSave"><svg><use href="#i-down"/></svg>この端末に保存</button><button type="button" class="plain" id="clipShare" hidden><svg><use href="#i-share"/></svg>共有</button><button type="button" class="plain danger" id="clipDrop">保存せずに閉じる</button></div>
+</dialog>
+
+<dialog class="ask" id="ask" aria-labelledby="askText"><p id="askText"></p><div class="row-keys"><button type="button" class="plain strong" id="askYes"></button><button type="button" class="plain" id="askNo">やめる</button></div></dialog>
+</body>
+</html>

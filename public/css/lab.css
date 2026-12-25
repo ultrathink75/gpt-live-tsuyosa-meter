@@ -1,0 +1,8 @@
+/* 端末を調べる画面。本体と同じ色と書体を使う */
+body.lab { overflow: auto; }
+.lab main { max-width: 760px; margin: 0 auto; padding: 28px 20px 60px; display: grid; gap: 12px; }
+.lab h1 { font-size: 26px; font-weight: 900; } .lab h2 { font-size: 17px; font-weight: 900; }
+.lab canvas { width: 100%; height: auto; border-radius: 10px; box-shadow: 0 0 0 1.5px var(--ink); }
+.lab table { border-collapse: collapse; width: 100%; font-size: 14px; } .lab th, .lab td { text-align: left; padding: 9px 10px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; } .lab tbody th { font-weight: 700; width: 38%; }
+.lab td[data-ok="true"]::before { content: "○ "; color: var(--link); font-weight: 900; } .lab td[data-ok="false"]::before { content: "× "; color: var(--red); font-weight: 900; }
+.lab textarea { width: 100%; border: 0; border-radius: 10px; padding: 12px; background: var(--slot); color: var(--ink); font: 13px/1.5 ui-monospace, monospace; } .lab section { display: grid; gap: 8px; justify-items: start; }

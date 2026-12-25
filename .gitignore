@@ -1,0 +1,24 @@
+# 依存・ビルド
+node_modules/
+dist/
+.wrangler/
+
+# 秘密の値・自分の環境の設定（コミットしない）
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
+wrangler.local.jsonc
+*.pem
+*.key
+
+# OS・エディタ・ログ
+.DS_Store
+.vscode/
+.idea/
+*.log
+
+# npm run vendor で作るもの（MediaPipe の WASM と書体）
+public/vendor/
+public/fonts/
+*.task

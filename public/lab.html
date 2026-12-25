@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>この端末を調べる - ツヨサ計</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/fonts/fonts.css">
+<link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/lab.css">
+<script type="module" src="/js/lab.js"></script>
+</head>
+<body class="lab">
+<main>
+  <h1>この端末を調べる</h1>
+  <p>ツヨサ計を使えるか、どの追跡の方法が合うかを確かめます。GPT-Live は呼ばないので、料金はかかりません。</p>
+  <div class="row-keys"><button type="button" class="plain strong" id="run">調べる</button><button type="button" class="plain" id="runModel">高精度の追跡も試す（約 37MB を読み込みます）</button><a class="plain" href="/">ツヨサ計に戻る</a></div>
+  <p class="hint" id="progress" role="status"></p>
+  <canvas id="stage" width="640" height="360" hidden></canvas>
+  <table id="table" hidden><thead><tr><th scope="col">項目</th><th scope="col">結果</th></tr></thead><tbody id="rows"></tbody></table>
+  <section id="report" hidden><h2>結果をコピーする</h2><p>不具合を調べるときは、この内容をそのまま渡してください。ID やメールアドレスは含みません。</p><textarea id="json" readonly rows="12" aria-label="調べた結果"></textarea><button type="button" class="plain" id="copy">コピー</button></section>
+</main>
+</body>
+</html>
