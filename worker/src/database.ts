@@ -10,9 +10,24 @@ export const dayAt = (env: Env, at: number) => dayOf(at, timeZone(env));
 const statements = schema.replace(/^\s*--.*$/gm, "").split(";").map(s => s.trim()).filter(Boolean);
 const ready = new WeakSet<D1Database>();
 
+// 前の版で作った表に足りない列。足すだけで、すでにある行は書き換えない（mode は既定の power になる）
+const ADDED = { mode: "TEXT NOT NULL DEFAULT 'power'", tipsy: "INTEGER", previous_tipsy: "INTEGER" };
+async function addColumns(d: D1Database) {
+  const missing = async () => {
+    const have = new Set((await d.prepare("PRAGMA table_info(readings)").all<{ name: string }>()).results.map(c => c.name));
+    return Object.entries(ADDED).filter(([name]) => !have.has(name));
+  };
+  for (const [name, type] of await missing()) {
+    // 別の Worker が同時に足していれば、ここは失敗する。最後にそろっていればよい
+    await d.prepare(`ALTER TABLE readings ADD COLUMN ${name} ${type}`).run().catch(() => {});
+  }
+  if ((await missing()).length) throw new Error("readings の列を足せませんでした");
+}
+
 export async function database(env: Env): Promise<D1Database> {
   if (!ready.has(env.DB)) {
     await env.DB.batch(statements.map(s => env.DB.prepare(s)));
+    await addColumns(env.DB);
     ready.add(env.DB);
   }
   return env.DB;

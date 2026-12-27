@@ -219,6 +219,8 @@ npm run model -- --light   # 軽いモデル。スマホで重いとき
 | `SCAN_MODEL` | `gpt-6-luna` | 画像を判定するモデル |
 | `TIMEZONE` | `Asia/Tokyo` | 1 日の区切り |
 
+**新しい版に上げる**　`worker` フォルダで `npm ci`、`npm run check`、`npm run deploy` の順に実行します。設定ファイル（`wrangler.local.jsonc`）は、そのまま使えます。D1 の表に足りない列は、Worker が最初に使うときに足すので、SQL の実行は要りません。
+
 **記録を見る**　`npm run tail`、またはダッシュボードの Observability で見られます。画像、発言、メールアドレスは記録しません。
 
 **前の版に戻す**　`npx wrangler rollback -c wrangler.local.jsonc`

@@ -102,6 +102,7 @@ body:not([data-state="idle"]) .key-main i { width: 23px; height: 23px; margin: 0
 .rocker span { display: grid; place-items: center; min-width: 62px; min-height: 38px; padding: 0 10px; border-radius: 8px; font-size: 13px; font-weight: 700; }
 .rocker input:checked + span { background: var(--ink); color: var(--body); }
 .rocker input:focus-visible + span { outline: 3px solid var(--amber); outline-offset: 2px; }
+#modeSwitch label { flex: 1; } #modeSwitch span { min-height: 34px; } #modeSwitch input:checked + span { background: var(--amber); color: var(--navy); }
 .menu { position: absolute; left: 0; bottom: 62px; z-index: 20; min-width: 230px; max-width: calc(100vw - 24px); background: var(--raised); border-radius: 12px; box-shadow: 0 0 0 1.5px var(--ink), 0 12px 34px rgba(5, 14, 38, .32); padding: 6px; }
 .menu button { width: 100%; min-height: 46px; text-align: left; padding: 6px 14px 6px 34px; border-radius: 8px; font-weight: 700; font-size: 14px; position: relative; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu button:hover, .menu button:focus-visible { background: var(--soft); } .menu button[aria-checked="true"]::before { content: ""; position: absolute; left: 13px; top: 50%; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 1.5px var(--ink); }
@@ -112,15 +113,15 @@ body:not([data-state="idle"]) .key-main i { width: 23px; height: 23px; margin: 0
   .window { grid-row: 1 / -1; grid-column: 1; }
   .crown { grid-column: 2; display: grid; grid-template-columns: 1fr auto; height: auto; padding: 8px 4px 14px; row-gap: 8px; }
   .crown h1 { font-size: 24px; } .status { margin: 0; grid-row: 2; grid-column: 1; } .clock { grid-row: 2; grid-column: 2; font-size: 24px; }
-  .face { grid-column: 2; width: 236px; align-content: space-between; padding: 0; min-height: 0; overflow: visible; }
+  .face { grid-column: 2; width: 236px; grid-template-rows: auto auto 1fr; padding: 0; min-height: 0; overflow: visible; }
   .keys { grid-template-columns: 1fr 1fr; row-gap: 18px; padding-top: 6px; } .key-main { grid-column: 1 / -1; grid-row: 1; } .key-main .slot { width: 96px; height: 96px; margin: 6px 0; } .key-main i { transform: scale(1.3); }
-  .switches { grid-template-columns: 1fr; } .switch { justify-content: flex-start; padding: 0 14px; } .rocker span { min-width: 0; } .rocker label { flex: 1; }
+  .switches { grid-template-columns: 1fr; align-self: end; } .switch { justify-content: flex-start; padding: 0 14px; } .rocker span { min-width: 0; } .rocker label { flex: 1; }
   .menu { bottom: 158px; right: 0; left: auto; width: 100%; }
   .start { padding-top: 24px; }
 }
 @media (min-aspect-ratio: 5/4) and (max-height: 520px) {
   .face { width: 208px; } .keys { grid-template-columns: repeat(4, 1fr); row-gap: 8px; padding: 0; } .key { min-width: 0; } .key-main .slot { width: 62px; height: 62px; margin: 0; } .key-main i { transform: none; } .key .slot { width: 42px; height: 42px; } .key-main .slot { width: 62px; height: 62px; }
-  .key .label { font-size: 10.5px; } .crown { padding: 0 4px 4px; row-gap: 2px; } .crown h1 { font-size: 17px; } .switches { gap: 5px; } .switch { min-height: 40px; } .rocker span { min-height: 34px; } .menu { bottom: 136px; }
+  .key .label { font-size: 10.5px; } .crown { padding: 0 4px 4px; row-gap: 2px; } .crown h1 { font-size: 17px; } .switches { gap: 5px; grid-template-columns: auto 1fr; } #sourceButton { grid-column: 1 / -1; } .switch { min-height: 40px; } .rocker span { min-height: 34px; padding: 0 6px; } .menu { bottom: 90px; }
   .start { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto; align-items: center; column-gap: 24px; padding: 12px 24px; } .dial { width: min(100%, 78vh); grid-row: 1 / -1; }
   .fine { grid-column: 2; max-width: 15em; align-self: start; } .start-keys { align-self: end; } .key-start { min-height: 52px; padding: 0 28px; }
 }
@@ -163,7 +164,7 @@ input[role="switch"]:checked { background: #2F6FE0; } input[role="switch"]:check
 .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 14px; }
 .shot { position: relative; text-align: left; display: grid; gap: 6px; align-content: start; min-width: 0; }
 .shot .pic { position: relative; aspect-ratio: 4 / 3; border-radius: 8px; overflow: hidden; background: var(--slot); box-shadow: 0 0 0 1.5px var(--ink); } .shot .pic[data-shape="tall"] { aspect-ratio: 3 / 4; } .shot img { width: 100%; height: 100%; object-fit: cover; }
-.shot .meta { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-items: baseline; } .shot b { font: 800 27px/1.05 var(--digits); } .shot b small { font: 900 14px var(--text); } .shot b.words { font: 900 15px/1.8 var(--text); } .shot time { font: 600 16px var(--digits); color: var(--dull); } .shot .who { grid-column: 1 / -1; font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shot .meta { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-items: baseline; } .shot b { font: 800 27px/1.05 var(--digits); } .shot b small { font: 900 14px var(--text); } .shot b small.gauge, .reading b small.gauge { font: 700 11px var(--text); margin-right: 5px; vertical-align: .22em; } .shot b.words { font: 900 15px/1.8 var(--text); } .shot time { font: 600 16px var(--digits); color: var(--dull); } .shot .who { grid-column: 1 / -1; font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shot .badge { position: absolute; left: 6px; bottom: 6px; background: var(--navy); color: #fff; font-size: 11px; font-weight: 700; border-radius: 5px; padding: 1px 7px; }
 .shot .tick { position: absolute; right: 7px; top: 7px; width: 28px; height: 28px; border-radius: 50%; background: rgba(247, 248, 245, .9); box-shadow: 0 0 0 1.5px var(--navy); display: none; } .picking .shot .tick { display: block; } .shot[aria-pressed="true"] .tick { background: var(--amber); } .shot[aria-pressed="true"] .tick::after { content: ""; position: absolute; left: 10px; top: 5px; width: 7px; height: 13px; border: solid var(--navy); border-width: 0 3px 3px 0; transform: rotate(42deg); } .shot[aria-pressed="true"] .pic { box-shadow: 0 0 0 4px var(--amber); }
 .empty { display: grid; justify-items: center; gap: 12px; text-align: center; padding: 14vh 20px; color: var(--dull); font-weight: 700; } .empty svg { width: 52px; height: 52px; stroke-width: 1.2; }

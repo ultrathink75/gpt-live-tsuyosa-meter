@@ -1,6 +1,7 @@
 // 端末に残す設定。読めない値や知らない値は、既定に戻す。
 const KEY = "tsuyosa-settings";
 export const DEFAULTS = Object.freeze({
+  mode:"power",           // 測るもの（power: 戦闘力 / tipsy: 酔っ払い度）
   lang:"ja",              // メーターの表示（ja / en）
   speech:true,            // 結果を声で伝える
   voice:"shida",
@@ -10,6 +11,7 @@ export const DEFAULTS = Object.freeze({
   micMode:"open",         // open: いつも聞く / hold: 押して話す / off: 聞かない
   micId:"",
   estimatePerson:true,    // 人の年代・性別・体格の推定
+  voiceOwner:"auto",      // 酔っ払い度で、話の内容をだれの分とみなすか（auto: 話している人、分からなければいちばん大きく写っている人 / subject: いちばん大きく写っている人 / off: 使わない）
   autoCapture:true,       // 計測した瞬間に撮影する
   nudge:false,            // 見落とし対策
   tracking:"auto",        // auto / standard
@@ -18,7 +20,7 @@ export const DEFAULTS = Object.freeze({
   autoReconnect:true,
   source:"environment",   // environment / user / screen / device:<ID>
 });
-const CHOICES = { lang:["ja", "en"], eagerness:["low", "medium", "high"], micMode:["open", "hold", "off"], tracking:["auto", "standard"], timer:[0, 5, 10, 15, 30, 60] };
+const CHOICES = { mode:["power", "tipsy"], voiceOwner:["auto", "subject", "off"], lang:["ja", "en"], eagerness:["low", "medium", "high"], micMode:["open", "hold", "off"], tracking:["auto", "standard"], timer:[0, 5, 10, 15, 30, 60] };
 export const VOICE_NAMES = {
   shida:"男性・日本語", harema:"女性・日本語", marin:"既定の声",
   gleam:"女性・北米英語", meridian:"男性・北米英語", halo:"女性・英国英語", vesper:"男性・英国英語",

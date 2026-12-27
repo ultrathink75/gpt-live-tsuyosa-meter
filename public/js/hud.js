@@ -1,31 +1,29 @@
 // 映像の上に重ねるメーター。画面・撮影・録画のどれでも、この同じ描き方を使う。
 // 見た目の考え方: ホーローの銘板に濃藍の文字、被写体を囲む輪が目盛りになり、計算尺のカーソルが走る。
-import { CHARACTER_BY_ID } from "../shared/characters.js";
-import { LABELS, readingText, splitDisplay, subjectTitle, subjectTraits } from "../shared/format.js";
-import { meterPosition, powerTier } from "../shared/power.js";
+import { LABELS, splitDisplay } from "../shared/format.js";
+import { basisOf, gaugeOf, tierOf, titleOf, traitsOf, valueOf, valueText } from "../shared/reading.js";
 import { Ring, clamp, easeInOut, easeOut, mix, settle, span } from "./ring.js";
 
 export const INK = Object.freeze({ navy:"#0F2350", blue:"#19448E", amber:"#F8B500", enamel:"#F7F8F5", red:"#E2402B", dull:"#8A93A6" });
 export const DIGITS = "'Saira Extra Condensed'", TEXT = "'Zen Kaku Gothic New'";
 const ROLL = 1150, APPEAR = 420, SEAL = 260;
 export const METER_DONE = ROLL + 120;
-const MARKS = [[100, "百", "100"], [1000, "千", "1K"], [10000, "万", "10K"], [1e6, "100万", "1M"], [1e8, "億", "100M"]].map(([v, ja, en]) => ({ at:meterPosition(v), ja, en }));
 
 const rounded = (ctx, x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };
 const font = (ctx, weight, size, family = TEXT) => { ctx.font = `${weight} ${size}px ${family}, sans-serif`; };
 
 /** 銘板に入れる文字。言語を切り替えても、同じ計測から作り直すだけで済む */
 export function plateText(reading, lang) {
-  const o = reading.observation, character = reading.characterId ? CHARACTER_BY_ID.get(reading.characterId) : null;
+  const before = reading.previous, value = valueOf(reading), old = before ? valueOf(before) : null;
   return {
-    title:subjectTitle(o, character, lang), traits:subjectTraits(o, character, lang).join(lang === "ja" ? "・" : ", "),
-    value:splitDisplay(readingText(reading, lang)), previous:reading.previous ? readingText(reading.previous, lang) : "",
-    trend:!reading.previous || reading.previous.power == null || reading.power == null ? 0 : Math.sign(reading.power - reading.previous.power),
+    title:titleOf(reading, lang), traits:traitsOf(reading, lang).join(lang === "ja" ? "・" : ", "), basis:basisOf(reading, lang), label:gaugeOf(reading).label[lang],
+    value:splitDisplay(valueText(reading, lang)), previous:before ? valueText(before, lang) : "",
+    trend:old == null || value == null ? 0 : Math.sign(value - old),
   };
 }
-export const fontSamples = reading => ["ja", "en"].map(l => { const t = plateText(reading, l); return t.title + t.traits + t.previous + t.value.prefix + t.value.suffix + t.value.text + LABELS[l].power + LABELS[l].before; }).join("");
+export const fontSamples = reading => ["ja", "en"].map(l => { const t = plateText(reading, l); return t.title + t.traits + t.previous + t.value.prefix + t.value.suffix + t.value.text + t.label + t.basis + LABELS[l].before; }).join("");
 
-function fit(ctx, text, max, weight, size, min) {
+export function fit(ctx, text, max, weight, size, min) {
   for (let s = size; s > min; s -= 0.5) { font(ctx, weight, s); if (ctx.measureText(text).width <= max) return { text, size:s }; }
   font(ctx, weight, min);
   let t = text;
@@ -101,7 +99,7 @@ function drawSeal(ctx, x, y, size, t) {
   ctx.restore();
 }
 
-/** 銘板。上に特徴、中央に戦闘力と前回の値、下の藍の帯に持ち物と構え */
+/** 銘板。上に特徴、中央に数値と前回の値、下の藍の帯に持ち物と構え。酔っ払い度では、いちばん下に根拠を添える */
 export function measurePlate(ctx, reading, lang, u, maxWidth) {
   const t = plateText(reading, lang), pad = 11 * u, label = 18 * u, big = 58 * u;
   font(ctx, 700, 10.5 * u);
@@ -116,13 +114,15 @@ export function measurePlate(ctx, reading, lang, u, maxWidth) {
   const traitsW = t.traits ? ctx.measureText(t.traits).width : 0;
   font(ctx, 900, 15 * u);
   const titleW = ctx.measureText(t.title).width + 14 * u;
-  const inner = clamp(Math.max(label + value.width + beforeW + 4 * u, titleW, traitsW), 104 * u, maxWidth - pad * 2);
-  const band = t.traits ? 22 * u : 0;
-  return { t, u, lang, pad, label, size, value, before, caption, title:fit(ctx, t.title, inner - 12 * u, 900, 15 * u, 10.5 * u), band, w:inner + pad * 2, h:26 * u + 46 * u + 9 * u + band };
+  font(ctx, 700, 10.5 * u);
+  const basisW = t.basis ? ctx.measureText(t.basis).width : 0;
+  const inner = clamp(Math.max(label + value.width + beforeW + 4 * u, titleW, traitsW, basisW), 104 * u, maxWidth - pad * 2);
+  const band = t.traits ? 22 * u : 0, foot = t.basis ? 17 * u : 0;
+  return { t, u, lang, pad, label, size, value, before, caption, title:fit(ctx, t.title, inner - 12 * u, 900, 15 * u, 10.5 * u), band, foot, w:inner + pad * 2, h:26 * u + 46 * u + 9 * u + band + foot };
 }
 
 export function drawPlate(ctx, p, x, y, { elapsed = Infinity, seal = -1, tier = "calm" } = {}) {
-  const { u, pad, w, h, t, lang } = p, bottom = y + h - p.band, accent = tier === "extreme" ? INK.red : INK.navy;
+  const { u, pad, w, h, t, lang } = p, bottom = y + h - p.band - p.foot, accent = tier === "extreme" ? INK.red : INK.navy;
   ctx.save();
   ctx.shadowColor = "rgba(5,14,38,.42)"; ctx.shadowBlur = 16 * u; ctx.shadowOffsetY = 5 * u;
   rounded(ctx, x, y, w, h, 7 * u); ctx.fillStyle = INK.enamel; ctx.fill();
@@ -136,16 +136,17 @@ export function drawPlate(ctx, p, x, y, { elapsed = Infinity, seal = -1, tier = 
     const f = fit(ctx, t.traits, w - pad * 2, 700, 12 * u, 9.5 * u);
     font(ctx, 700, f.size); ctx.fillStyle = "#fff"; ctx.fillText(f.text, x + pad, bottom + p.band / 2 + f.size * 0.36);
   }
+  if (p.foot) { const f = fit(ctx, t.basis, w - pad * 2, 700, 10.5 * u, 8.5 * u); font(ctx, 700, f.size); ctx.fillStyle = "#56607A"; ctx.fillText(f.text, x + pad, y + h - p.foot / 2 + f.size * 0.36); }
   ctx.restore();
   ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
   font(ctx, 900, p.title.size); ctx.fillStyle = INK.navy; ctx.fillText(p.title.text, x + pad, y + 19.5 * u);
-  // 「戦闘力」は縦書きの札にして、数字の高さにそろえる
+  // 「戦闘力」「酔っ払い度」は縦書きの札にして、数字の高さにそろえる
   const top = y + 27 * u, height = 43 * u;
   ctx.fillStyle = tier === "extreme" ? INK.red : INK.blue;
   rounded(ctx, x + pad, top, 13.5 * u, height, 2 * u); ctx.fill();
   ctx.fillStyle = "#fff"; ctx.textAlign = "center";
-  if (lang === "ja") { font(ctx, 900, 11 * u); [..."戦闘力"].forEach((c, i) => ctx.fillText(c, x + pad + 6.75 * u, top + height * (i + 0.5) / 3 + 4 * u)); }
-  else { ctx.save(); ctx.translate(x + pad + 6.75 * u, top + height / 2); ctx.rotate(-Math.PI / 2); font(ctx, 900, 10.5 * u); ctx.fillText(LABELS.en.power, 0, 3.8 * u); ctx.restore(); }
+  if (lang === "ja") { const n = [...t.label].length, s = Math.min(11, 41 / n) * u; font(ctx, 900, s); [...t.label].forEach((c, i) => ctx.fillText(c, x + pad + 6.75 * u + (c === "っ" ? s * 0.08 : 0), top + height * (i + 0.5) / n + s * 0.364)); }
+  else { ctx.save(); ctx.translate(x + pad + 6.75 * u, top + height / 2); ctx.rotate(-Math.PI / 2); font(ctx, 900, Math.min(10.5, 80 / t.label.length) * u); ctx.fillText(t.label, 0, 3.8 * u); ctx.restore(); }
   drawDigits(ctx, p.value, x + pad + p.label, top + height / 2 + p.size * 0.365, p.size, elapsed, accent);
   // 前回の値。矢印で上がり下がりを示す
   if (p.before) {
@@ -167,8 +168,8 @@ export function drawPlate(ctx, p, x, y, { elapsed = Infinity, seal = -1, tier = 
 /** 被写体を囲む輪の目盛り。値が大きいほど、下から時計回りに山吹の帯が伸びる */
 function drawRing(ctx, ring, m, now, u, gap) {
   const born = now - m.shownAt, open = m.stay ? 1 : easeInOut(span(born, 0, APPEAR)), start = gap / 2, length = 1 - gap, at = p => start + length * p;
-  const tier = powerTier(m.reading.power), unknown = m.reading.power == null;
-  const from = meterPosition(m.from ?? 0), to = unknown ? 0 : meterPosition(m.reading.power), t = span(born, 160, ROLL);
+  const gauge = gaugeOf(m.reading), value = valueOf(m.reading), tier = tierOf(m.reading), unknown = value == null;
+  const from = gauge.position(m.from ?? 0), to = unknown ? 0 : gauge.position(value), t = span(born, 160, ROLL);
   // 値のないキャラクターでは、針が大きく振れたあと 0 に戻る
   let p = unknown ? Math.max(0, Math.sin(t * Math.PI * 3) * (1 - t) * 0.8) : mix(from, to, settle(t));
   if (t >= 1 && !unknown) p += Math.sin(now / 230 + m.phase) * 0.0016 * (tier === "extreme" ? 4 : 1);
@@ -191,7 +192,7 @@ function drawRing(ctx, ring, m, now, u, gap) {
     ctx.lineWidth = (pass ? 1.3 : 3.2) * u; ctx.strokeStyle = pass ? "rgba(255,255,255,.95)" : "rgba(8,18,46,.3)"; ctx.stroke();
   }
   if (p > 0.001) {
-    const red = meterPosition(10000);
+    const red = gauge.hot;
     line(at(0), at(Math.min(p, red)), 6.4 * u, INK.amber);
     if (p > red) line(at(red), at(p), 6.4 * u, INK.red);
     if (m.from && t >= 0.2 && Math.abs(from - to) > 0.004) { const [x, y, nx, ny] = ring.at(at(from)); ctx.beginPath(); ctx.moveTo(x - nx * 6 * u, y - ny * 6 * u); ctx.lineTo(x + nx * 6 * u, y + ny * 6 * u); ctx.lineWidth = 2 * u; ctx.strokeStyle = INK.navy; ctx.stroke(); }
@@ -199,7 +200,7 @@ function drawRing(ctx, ring, m, now, u, gap) {
   // 桁の目印
   if (ring.w > 90 * u && ring.h > 90 * u) {
     ctx.textAlign = "center"; ctx.textBaseline = "middle"; font(ctx, 900, 11 * u); ctx.lineJoin = "round";
-    for (const mark of MARKS) {
+    for (const mark of gauge.marks) {
       const s = at(mark.at);
       if (s < lo || s > hi) continue;
       const [x, y, nx, ny] = ring.at(s), d = 21 * u, passed = p >= mark.at;
@@ -284,7 +285,7 @@ export class Hud {
       const gap = spot.side === "inside" ? 0.05 : clamp(plate.w * 0.94 / (2 * (box.w + box.h)), 0.06, 0.34);
       ctx.save();
       ctx.globalAlpha = alpha;
-      if (powerTier(m.reading.power) === "extreme") { const shake = (1 - span(now, m.shownAt + ROLL, 500)) * span(now, m.shownAt + 250, 300) * 2.6 * u; ctx.translate(Math.sin(now / 17) * shake, Math.cos(now / 13) * shake); }
+      if (tierOf(m.reading) === "extreme") { const shake = (1 - span(now, m.shownAt + ROLL, 500)) * span(now, m.shownAt + 250, 300) * 2.6 * u; ctx.translate(Math.sin(now / 17) * shake, Math.cos(now / 13) * shake); }
       drawRing(ctx, new Ring(box.x, box.y, box.w, box.h, Math.min(box.w, box.h) * 0.24, spot.side === "top"), m, now, u, gap);
       ctx.restore();
       placed.push({ m, u, plate, spot, alpha });
@@ -301,7 +302,7 @@ export class Hud {
       ctx.save();
       ctx.globalAlpha = alpha * t * (m.movedAt ? span(now, m.movedAt, 200) : 1);
       ctx.translate(0, (1 - t) * 14 * u);
-      drawPlate(ctx, plate, at.x, at.y, { elapsed, seal:m.sealAt == null || now < m.sealAt ? -1 : span(now, m.sealAt, SEAL), tier:powerTier(m.reading.power) });
+      drawPlate(ctx, plate, at.x, at.y, { elapsed, seal:m.sealAt == null || now < m.sealAt ? -1 : span(now, m.sealAt, SEAL), tier:tierOf(m.reading) });
       ctx.restore();
     }
     for (const n of notes) this.#drawSlip(n);
@@ -329,8 +330,21 @@ export class Hud {
     rounded(ctx, x, y, size, size, 7 * u); ctx.fillStyle = INK.navy; ctx.fill();
     ctx.shadowColor = "transparent";
     if (m.picture) { ctx.save(); rounded(ctx, x + 2 * u, y + 2 * u, size - 4 * u, size - 4 * u, 5.4 * u); ctx.clip(); ctx.drawImage(m.picture, x + 2 * u, y + 2 * u, size - 4 * u, size - 4 * u); ctx.restore(); }
-    drawPlate(ctx, plate, x + size - 7 * u, y, { elapsed:now - m.shownAt - 120, seal:m.sealAt == null || now < m.sealAt ? -1 : span(now, m.sealAt, SEAL), tier:powerTier(m.reading.power) });
+    drawPlate(ctx, plate, x + size - 7 * u, y, { elapsed:now - m.shownAt - 120, seal:m.sealAt == null || now < m.sealAt ? -1 : span(now, m.sealAt, SEAL), tier:tierOf(m.reading) });
     ctx.restore();
+  }
+
+  /** 映像の上端に出す断り書き。画面と録画で共通。使った高さを返す */
+  drawBanner({ area, text, scale = 1 }) {
+    if (!text) return 0;
+    const { ctx } = this, u = clamp(Math.min(area.w, area.h) / 430, 0.78, 2.2) * scale, f = fit(ctx, text, area.w - 44 * u, 700, 12 * u, 8 * u), h = 23 * u, y = area.y + 15 * u;
+    ctx.save();
+    font(ctx, 700, f.size);
+    const w = ctx.measureText(f.text).width + 22 * u, x = area.x + (area.w - w) / 2;
+    rounded(ctx, x, y, w, h, h / 2); ctx.fillStyle = "rgba(15,35,80,.86)"; ctx.fill();
+    ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.fillStyle = "#fff"; ctx.fillText(f.text, area.x + area.w / 2, y + h / 2 + f.size * 0.36);
+    ctx.restore();
+    return 15 * u + h;
   }
 
   /** 画面の縁の物差しと、計算尺のカーソル。cursor は 0〜1、strength は濃さ */

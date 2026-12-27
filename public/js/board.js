@@ -13,7 +13,7 @@ export function iou(a, b) {
   return w > 0 && h > 0 ? w * h / (a.w * a.h + b.w * b.h - w * h) : 0;
 }
 
-const place = box => { const x = box.x + box.w / 2; return x < 0.36 ? "左" : x > 0.64 ? "右" : "中央"; };
+export const place = box => { const x = box.x + box.w / 2; return x < 0.36 ? "左" : x > 0.64 ? "右" : "中央"; };
 const sameFamily = (a, b) => a && b && familyOf(a) === familyOf(b);
 
 /** 見た目の特徴に、はっきりした食い違いがないか */
@@ -55,12 +55,10 @@ export class Board {
   }
 
   /**
-   * 判定の結果を反映する。
-   * @param {object[]} observations normalizeReport の結果
-   * @param {{now:number, tracked?:Map<string,{x:number,y:number,w:number,h:number}>, fresh?:boolean}} context
-   *   tracked は撮影した瞬間に追跡していた枠。fresh は声で頼まれた計測（体格なども測り直す）
+   * 判定に出てきた相手を、覚えている相手と照らし合わせる。
+   * @returns {Map<number, object>} 判定の番号 → 同じ相手
    */
-  apply(observations, { now, tracked = new Map(), fresh = false }) {
+  match(observations, { now, tracked = new Map() }) {
     this.prune(now);
     const pairs = [];
     observations.forEach((o, i) => {
@@ -84,7 +82,17 @@ export class Board {
     // 映っているはずなのに、判定に続けて出てこなかった相手は、追跡が別の物に付いたとみなす
     this.doubtful = [];
     for (const s of this.subjects.values()) if (s.visible) { s.missed = used.has(s.id) ? 0 : (s.missed ?? 0) + 1; if (s.missed >= 2) this.doubtful.push(s.id); }
+    return matched;
+  }
 
+  /**
+   * 判定の結果を反映する。
+   * @param {object[]} observations normalizeReport の結果
+   * @param {{now:number, tracked?:Map<string,{x:number,y:number,w:number,h:number}>, fresh?:boolean}} context
+   *   tracked は撮影した瞬間に追跡していた枠。fresh は声で頼まれた計測（体格なども測り直す）
+   */
+  apply(observations, { now, tracked = new Map(), fresh = false }) {
+    const matched = this.match(observations, { now, tracked });
     const entries = observations.slice(0, MAX_SUBJECTS).map((raw, i) => {
       const known = matched.get(i), o = { ...raw };
       // 測り直しで数値が揺れないよう、体の特徴は最初の見立てを使い続ける。声で頼まれたときだけ見直す

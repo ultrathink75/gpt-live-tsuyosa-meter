@@ -88,7 +88,7 @@ async function open({ path = "/", viewport = { width:390, height:844 }, dark = f
       case "/api/check": return send(200, { ok:true, live:true, scan:true, scanModel:"gpt-6-luna", d1:true, r2:true, trackingModel:false });
       case "/api/session": { const body = json(); log.session.push(body); const sdp = await page.evaluate(s => window.__peer.answer(s), body.sdp); return send(201, { rid:body.requestId, transport:{ type:"webrtc", sdp }, limits:LIMITS }); }
       case "/api/usage": { const body = json(); log.usage.push(body); return send(200, { ok:true, ended:!!body.ended, limits:LIMITS }); }
-      case "/api/scan": { const body = json(); log.scan.push(body); return send(200, { subjects:typeof state.subjects === "function" ? state.subjects(log.scan.length) : state.subjects, ms:900 }); }
+      case "/api/scan": { const body = json(); log.scan.push(body); return send(200, { subjects:typeof state.subjects === "function" ? state.subjects(log.scan.length) : state.subjects, ...(state.speech ? { speech:state.speech } : {}), ms:900 }); }
       case "/api/captures": if (request.method() === "POST") { const raw = request.postDataBuffer().toString("latin1"), meta = JSON.parse(Buffer.from(/name="meta"\r\n\r\n(.*?)\r\n--/s.exec(raw)[1], "latin1").toString("utf8")); log.captures.push({ meta, bytes:raw.length }); state.saved.unshift(meta); return send(201, { id:meta.id, stored:true }); }
         return send(200, { captures:state.saved.map(m => ({ ...m, power:Math.max(...m.readings.map(r => r.power ?? -1)) })), next:null, total:{ n:state.saved.length, bytes:1 } });
       case "/api/captures/delete": { const { ids } = json(); log.deleted.push(...ids); state.saved = state.saved.filter(m => !ids.includes(m.id)); return send(200, { deleted:ids }); }
@@ -115,7 +115,7 @@ describe("GPT-Live との流れ", () => {
       await t.begin();
       const body = t.log.session[0];
       assert.match(body.sdp, /m=audio[\s\S]*m=video/);
-      assert.deepEqual(body.options, { voice:"shida", eagerness:"medium", speech:true, estimatePerson:true, autoReconnect:true, reconnect:false });
+      assert.deepEqual(body.options, { mode:"power", voice:"shida", eagerness:"medium", speech:true, estimatePerson:true, autoReconnect:true, reconnect:false });
       await until(() => t.peer("return peer.video?.videoWidth > 0"));      // 映像が相手に届く
       await t.delegate("d1");
       await until(() => t.peer("return peer.of('session.commentary.append').length"));
@@ -270,10 +270,105 @@ describe("GPT-Live との流れ", () => {
   });
 });
 
+const drinker = (extra = {}) => ({ kind:"person", track:"", box:[300, 150, 620, 960], age_group:"adult", resting:false, talking:false, cues:["drink"], drink_ja:"ジョッキ", drink_en:"Beer mug", name_ja:"", name_en:"", traits_ja:["白いシャツ"], traits_en:["White shirt"], ...extra });
+describe("酔っ払い度", () => {
+  test("映像の手がかりに、本人の話を足して測り、根拠を出して残す", async () => {
+    const t = await open({ settings:{ mode:"tipsy" }, api:{ subjects:[drinker()], speech:[] } });
+    try {
+      assert.match(await t.text("startNote"), /写る人に断り、未成年の参加者がいないか確かめてから.*運転や体調の判断には使えません/);
+      await t.begin();
+      assert.equal(t.log.session[0].options.mode, "tipsy");
+      await t.delegate("a");
+      await until(async () => /白いシャツの人、ほろ酔い、ジョッキ。酔っ払い度 20。映像だけ（話は聞こえず）/.test(await t.text("readout")));
+      assert.equal(t.log.scan[0].mode, "tipsy");
+      assert.match((await t.peer("return peer.of('session.commentary.append')")).at(-1).content, /酔っ払い度は 20、ほろ酔い/);
+      // 話しているのが見えた人の、直前の話だけを足す
+      Object.assign(t.state, { subjects:[drinker({ talking:true })], speech:[{ cue:"deny", quote:"酔ってないって" }] });
+      await t.hear("いや、酔ってないって"); await t.delegate("b");
+      await until(async () => /酔っ払い度 48、前回 20。映像 20＋話 28/.test(await t.text("readout")));
+      assert.equal(t.log.scan[1].heard, "いや、酔ってないって");
+      await until(() => t.log.captures.length === 2);
+      const [saved] = t.log.captures[1].meta.readings;
+      assert.deepEqual([saved.mode, saved.tipsy, saved.previousTipsy, saved.power], ["tipsy", 48, 20, null]);
+      assert.doesNotMatch(JSON.stringify(t.log.captures), /いや、/);
+      await t.page.click("#langSwitch label:nth-child(3)");
+      assert.match(await t.text("readout"), /White shirt, Merry.*Tipsiness 48, before 20\. Video 20 \+ talk 28/);
+      // 動作の記録に、手がかりや発言は入らない
+      await t.page.evaluate(() => { navigator.clipboard.writeText = async text => { window.__copied = text; }; });
+      await t.page.click("#settingsButton"); await t.page.click("#journalButton");
+      const copied = await until(() => t.page.evaluate(() => window.__copied));
+      assert.match(copied, /"tipsy":48/);
+      assert.doesNotMatch(copied, /酔ってない|deny|ジョッキ|シャツ/);
+      assert.deepEqual(t.log.errors, []);
+    } finally { await t.close(); }
+  });
+  test("会話の途中で切り替えると、前の表示を消し、GPT-Live にも伝え、つなぎ直しても続く", async () => {
+    const t = await open();
+    try {
+      await t.begin(); await t.delegate("a");
+      await until(async () => /戦闘力 100/.test(await t.text("readout")));
+      Object.assign(t.state, { subjects:[drinker()], speech:[] });
+      await t.page.click("#modeSwitch label:nth-of-type(2)");
+      assert.equal(await t.text("readout"), "");
+      await until(() => t.peer("return peer.of('session.instructions.append').some(e => /「酔っ払い度」に変えました/.test(e.content))"));
+      await t.delegate("b");
+      await until(async () => /酔っ払い度 20/.test(await t.text("readout")));
+      await t.peer("peer.channel.close(); peer.pc.close();");
+      await until(() => t.log.session.length === 2, 25_000);
+      assert.equal(t.log.session[1].options.mode, "tipsy");
+      await t.page.waitForSelector("body[data-state=live]", { timeout:20_000 });
+      t.state.subjects = [subject()]; delete t.state.speech;
+      await t.page.click("#modeSwitch label:nth-of-type(1)");
+      await t.delegate("c");
+      await until(async () => /女性、帽子。戦闘力 100/.test(await t.text("readout")));
+      assert.deepEqual(t.log.scan.map(s => s.mode), ["power", "tipsy", "power"]);
+      assert.deepEqual(t.log.errors, []);
+    } finally { await t.close(); }
+  });
+  test("具合の悪い人がいれば 119 番の案内を出して測り続け、運転の話には注意を出す", async () => {
+    const t = await open({ settings:{ mode:"tipsy" }, api:{ subjects:[drinker()], speech:[] } });
+    try {
+      await t.begin();
+      await t.hear("じゃあ車で帰るわ");
+      await until(async () => /運転しないでください/.test(await t.text("noticeText")));
+      await t.delegate("a");
+      await until(async () => /酔っ払い度 20/.test(await t.text("readout")));
+      t.state.subjects = [drinker(), drinker({ box:[650, 500, 990, 900], resting:true, cues:[] })];
+      await t.delegate("b");
+      await until(async () => /119 番/.test(await t.text("noticeText")));
+      await until(() => t.peer("return peer.of('session.commentary.append').some(e => /一人にせず.*119 番/.test(e.content))"));
+      assert.match(await t.text("readout"), /酔っ払い度 20/);
+      // 休まずに、次の頼みも測る
+      t.state.subjects = [drinker({ cues:["drink", "cheers"] })];
+      await t.delegate("c");
+      await until(async () => /酔っ払い度 36/.test(await t.text("readout")));
+      assert.deepEqual(t.log.errors, []);
+    } finally { await t.close(); }
+  });
+  test("カメラもサーバーもなしで、打ち上げの席を試せる", async () => {
+    const t = await open({ noServer:true, settings:{ mode:"tipsy" } });
+    try {
+      await until(async () => (await t.text("demoButton")) === "体験をはじめる");
+      await t.page.click("#demoButton");
+      await until(async () => /剣道着の人、まだまだ。酔っ払い度 0/.test(await t.text("readout")), 20_000);
+      await until(async () => /酔っ払い度 36/.test(await t.text("readout")), 25_000);
+      await until(async () => /「もう一杯」宣言.*映像 36＋話 13/.test(await t.text("readout")), 20_000);
+      await t.page.click("#albumButton");
+      await until(async () => await t.page.locator(".shot").count() >= 3);
+      await t.page.click("#albumSort label:nth-of-type(3)");
+      await until(async () => /酔っ払い度49/.test(await t.page.locator(".shot b").first().textContent()));
+      await t.page.locator(".shot").first().click();
+      await until(async () => /酔っ払い度/.test(await t.text("viewerReadings")));
+      assert.deepEqual(t.log.errors, []);
+    } finally { await t.close(); }
+  });
+});
+
 describe("画面の形とカメラ", () => {
   test("タブレットや PC では、画面に見えない端の相手を測らないように映す", async () => {
     // 試験用のカメラは、頼まれた形にかかわらず縦長（540×960）を返す
-    for (const [width, height, fit, ratio] of [[390, 844, "cover", null], [768, 1024, "contain", 0.91], [1440, 900, "contain", 1.33]]) {
+    // ratio は、その画面での映像の窓の縦横比。768×1024 では、測るものの切り替えの行がある分だけ窓が低い（752×784）
+    for (const [width, height, fit, ratio] of [[390, 844, "cover", null], [768, 1024, "contain", 0.96], [1440, 900, "contain", 1.33]]) {
       const t = await open({ viewport:{ width, height } });
       try {
         await t.begin();

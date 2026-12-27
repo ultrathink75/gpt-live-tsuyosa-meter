@@ -24,9 +24,11 @@ function parseMeta(raw: unknown): Capture | null {
   const readings: Reading[] = [];
   for (const r of m.readings) {
     if (!isId(r?.subjectId) || !KINDS.includes(r.kind) || !CHANGES.includes(r.change)) return null;
+    const tipsy = r.mode === "tipsy";
     readings.push({
-      subjectId: r.subjectId, kind: r.kind, change: r.change, characterId: text(r.characterId, 60) || null,
-      power: integer(r.power, 0, 1e15), previousPower: integer(r.previousPower, 0, 1e15),
+      subjectId: r.subjectId, kind: r.kind, change: r.change, characterId: text(r.characterId, 60) || null, mode: tipsy ? "tipsy" : "power",
+      power: tipsy ? null : integer(r.power, 0, 1e15), previousPower: tipsy ? null : integer(r.previousPower, 0, 1e15),
+      tipsy: tipsy ? integer(r.tipsy, 0, 100) : null, previousTipsy: tipsy ? integer(r.previousTipsy, 0, 100) : null,
       displayJa: text(r.displayJa, 40), displayEn: text(r.displayEn, 60), titleJa: text(r.titleJa, 40), titleEn: text(r.titleEn, 80),
       traitsJa: text(r.traitsJa, 80), traitsEn: text(r.traitsEn, 160), previousJa: text(r.previousJa, 40) || null, previousEn: text(r.previousEn, 60) || null,
     });
@@ -75,8 +77,8 @@ export async function saveCapture(request: Request, env: Env, who: Identity, ctx
       d.prepare(`INSERT INTO captures(id, owner, taken_at, object_key, width, height, bytes, source, reason, power, created_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?)`).bind(meta.id, who.owner, meta.takenAt, key, meta.width, meta.height, image.length + thumb.length, meta.source, meta.reason, meta.power, Date.now()),
       ...meta.readings.map((r, i) => d.prepare(`INSERT INTO readings(capture_id, position, subject_id, kind, character_id, change, power, previous_power,
-        display_ja, display_en, title_ja, title_en, traits_ja, traits_en, previous_ja, previous_en) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-        .bind(meta.id, i, r.subjectId, r.kind, r.characterId, r.change, r.power, r.previousPower, r.displayJa, r.displayEn, r.titleJa, r.titleEn, r.traitsJa, r.traitsEn, r.previousJa, r.previousEn)),
+        display_ja, display_en, title_ja, title_en, traits_ja, traits_en, previous_ja, previous_en, mode, tipsy, previous_tipsy) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .bind(meta.id, i, r.subjectId, r.kind, r.characterId, r.change, r.power, r.previousPower, r.displayJa, r.displayEn, r.titleJa, r.titleEn, r.traitsJa, r.traitsEn, r.previousJa, r.previousEn, r.mode, r.tipsy, r.previousTipsy)),
     ]);
   } catch {
     // 記録に残らない画像を置きっぱなしにしない
@@ -90,24 +92,25 @@ const camel = (row: Record<string, unknown>) => Object.fromEntries(Object.entrie
 
 export async function listCaptures(env: Env, url: URL, who: Identity): Promise<Response> {
   if (!capturesEnabled(env)) return json(200, { captures: [], next: null, local: true });
-  const d = await database(env), strong = url.searchParams.get("sort") === "power";
+  const d = await database(env), sort = url.searchParams.get("sort");
   const kind = url.searchParams.get("kind"), subject = url.searchParams.get("subject");
   const where = ["c.owner=?"], args: (string | number)[] = [who.owner];
   if (kind && KINDS.includes(kind)) { where.push("EXISTS (SELECT 1 FROM readings r WHERE r.capture_id=c.id AND r.kind=?)"); args.push(kind); }
   if (isId(subject)) { where.push("EXISTS (SELECT 1 FROM readings r WHERE r.capture_id=c.id AND r.subject_id=?)"); args.push(subject); }
   // 続きの位置は「並べ替えに使う値_ID」。途中で画像が増えても、抜けや重なりが出ない
   const cursor = /^(-?\d{1,16})_([0-9a-f-]{36})$/.exec(url.searchParams.get("cursor") ?? "");
-  const column = strong ? "COALESCE(c.power,-1)" : "c.taken_at";
+  const tipsy = "(SELECT COALESCE(MAX(r.tipsy),-1) FROM readings r WHERE r.capture_id=c.id)";
+  const column = sort === "power" ? "COALESCE(c.power,-1)" : sort === "tipsy" ? tipsy : "c.taken_at";
   if (cursor && isId(cursor[2])) { where.push(`(${column}, c.id) < (?, ?)`); args.push(Number(cursor[1]), cursor[2]); }
-  const rows = (await d.prepare(`SELECT c.id, c.taken_at, c.width, c.height, c.source, c.reason, c.power FROM captures c
-    WHERE ${where.join(" AND ")} ORDER BY ${column} DESC, c.id DESC LIMIT ?`).bind(...args, PAGE + 1).all<{ id: string; taken_at: number; power: number | null }>()).results;
+  const rows = (await d.prepare(`SELECT c.id, c.taken_at, c.width, c.height, c.source, c.reason, c.power, ${column} AS place FROM captures c
+    WHERE ${where.join(" AND ")} ORDER BY ${column} DESC, c.id DESC LIMIT ?`).bind(...args, PAGE + 1).all<{ id: string; taken_at: number; place: number }>()).results;
   const page = rows.slice(0, PAGE), last = page.at(-1);
   const readings = page.length ? (await d.prepare("SELECT * FROM readings WHERE capture_id IN (SELECT value FROM json_each(?)) ORDER BY capture_id, position")
     .bind(JSON.stringify(page.map(r => r.id))).all<Record<string, unknown>>()).results : [];
   const total = cursor ? undefined : (await d.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(bytes),0) AS bytes FROM captures WHERE owner=?").bind(who.owner).first<{ n: number; bytes: number }>());
   return json(200, {
-    captures: page.map(c => ({ ...camel(c), readings: readings.filter(r => r.capture_id === c.id).map(camel) })),
-    next: rows.length > PAGE && last ? `${strong ? last.power ?? -1 : last.taken_at}_${last.id}` : null,
+    captures: page.map(({ place: _, ...c }) => ({ ...camel(c), readings: readings.filter(r => r.capture_id === c.id).map(camel) })),
+    next: rows.length > PAGE && last ? `${last.place}_${last.id}` : null,
     total,
   });
 }

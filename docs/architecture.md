@@ -2,7 +2,7 @@
 
 ## ドメインモデル
 
-中心にあるのは「被写体（Subject）」と「計測（Reading）」です。1 人の相手を何度も測り、測るたびに計測が 1 件増えます。観察（Observation）は AI が見たこと、戦闘力（power）はアプリが決めた数値で、この 2 つを分けているのが設計の要です。
+中心にあるのは「被写体（Subject）」と「計測（Reading）」です。1 人の相手を何度も測り、測るたびに計測が 1 件増えます。観察（Observation）は AI が見たこと、戦闘力（power）はアプリが決めた数値で、この 2 つを分けているのが設計の要です。測るものが酔っ払い度でも、この形は変わりません（[下の図](#酔っ払い度の図)）。
 
 ```mermaid
 erDiagram
@@ -70,13 +70,71 @@ erDiagram
   }
 ```
 
+### 酔っ払い度の図
+
+戦闘力との違いは 2 つです。観察が「手がかりの集まり」になることと、発言（Utterance）が加わることです。発言は、だれの話かを確かめる段（SpeechLink）を通ってからでないと、計測の根拠になりません。
+
+```mermaid
+erDiagram
+  SUBJECT ||--|{ TIPSY_READING : "測るたびに 1 件増える"
+  TIPSY_READING ||--|| TIPSY_OBSERVATION : "AI が見つけた手がかり"
+  UTTERANCE }o--o| SPEECH_LINK : "頼みの言葉とアプリの声は除く"
+  SPEECH_LINK |o--o| SUBJECT : "話している人か、いちばん大きく写っている人"
+  SPEECH_LINK ||--o{ SPEECH_CUE : "文字起こしにある言い回し"
+  SUBJECT ||--o{ SPEECH_CUE : "2 分間覚えておく"
+  SPEECH_CUE }o--o{ TIPSY_READING : "話の分"
+  TIPSY_RULE ||--o{ TIPSY_READING : "重みと段階"
+
+  SUBJECT {
+    string id PK "相手の ID"
+    string tag "札"
+    boolean visible "いま画面に出ているか"
+  }
+  TIPSY_READING {
+    string id PK "計測の ID"
+    string mode "tipsy。戦闘力の計測は power"
+    int tipsy "酔っ払い度。0〜100"
+    int fromVideo "映像だけの数値"
+    int fromSpeech "話を足して増えた分"
+    string why "話を足せなかった理由。off / silent / unknown"
+  }
+  TIPSY_OBSERVATION {
+    object box "相手を囲む枠。0〜1"
+    array video "見えた手がかり"
+    boolean talking "撮った瞬間に話しているのが見えたか"
+    array traits "見分けるための服装や持ち物"
+  }
+  UTTERANCE {
+    string text "文字起こし。記録には残さない"
+    int from "聞こえ始めた時刻"
+    int to "聞こえ終わった時刻"
+  }
+  SPEECH_LINK {
+    int index "写っている人の番号。だれも写っていなければ -1"
+    string owner "設定。auto / subject / off"
+  }
+  SPEECH_CUE {
+    string cue PK "言い回しの種類"
+    int heardAt "最後に確かめた時刻"
+  }
+  TIPSY_RULE {
+    object video "映像の手がかりの重み"
+    object speech "話の手がかりの重み"
+    int step "変わったとみなす差"
+  }
+```
+
+小学生以下に見える子どもと、突っ伏している人は、観察を整える段（`normalizeTipsy`）で外れるので、計測にはなりません。宴会の卓が写っていれば、同じ段で場の手がかり `feast` を全員に足します。
+
 | 言葉 | コード |
 |---|---|
 | 観察の形、AI の答えの検証 | `public/shared/observation.js` |
 | 戦闘力の式 | `public/shared/power.js` |
+| 酔っ払い度の観察の形、式、だれの話か、止める言葉 | `public/shared/tipsy.js` |
+| 2 つのモードの見せ方の違い | `public/shared/reading.js` |
 | キャラクターの一覧 | `public/shared/characters.js`（`data/*.csv` から作る） |
 | 表示する文字 | `public/shared/format.js` |
-| 被写体と計測の管理 | `public/js/board.js` |
+| 被写体と計測の管理 | `public/js/board.js`、酔っ払い度は `public/js/tipsy-board.js` |
 
 `public/shared/` は、ブラウザと Worker の両方から読みます。
 
@@ -114,6 +172,14 @@ sequenceDiagram
 
 **撮った瞬間に戻って追いつく**　判定には 1〜2 秒かかり、そのあいだに相手は動きます。撮った瞬間のコマから今のコマまでを早送りで追い直し、追いつけた相手にだけ輪を付けます。追いつけなかった相手は、切り抜きを添えた札で結果を出します（[追跡](tracking.md)）。
 
+### モードの切り替え
+
+計測の流れは 1 本で、答えの読み方、計測盤、声の言葉だけを `measures.js` で差し替えます。
+
+- 計測盤はモードごとに分かれています。切り替えると、測っている途中の結果を捨て、出ているメーターを消します。
+- 会話の途中で切り替えたときは、つなぎ直さずに `session.instructions.append` で新しい決まりを伝えます。GPT-Live の `instructions` は途中で書き換えられず、足すことだけができるためです。次につなぐときは、そのモードの指示文で始まります。
+- 判定（`/api/scan`）には、画面が `mode` を送ります。`tipsy` 以外の値は戦闘力として扱います。
+
 ### 同じ相手かどうか
 
 `Board.apply` が、次の順に照らし合わせます。
@@ -128,7 +194,7 @@ sequenceDiagram
 | `change` | 意味 | 声 | 撮影 |
 |---|---|---|---|
 | `new` | 初めての相手 | 伝える | する |
-| `changed` | 武器、構え、姿が変わった | 前の値からの上がり下がりも伝える | する |
+| `changed` | 武器、構え、姿が変わった。酔っ払い度では、数値が 6 以上動いたか、段階が変わった | 前の値からの上がり下がりも伝える | する |
 | `repeat` | 声で頼まれて測り直した、名乗りが加わった | 伝える | する |
 | `same` | 変わっていない | 黙っている | しない |
 | `back` | 消えていた相手が、同じ姿で戻った | 黙っている | しない |
@@ -180,13 +246,13 @@ sequenceDiagram
 | D1 `sessions` | 会話ごとの利用時間。1 日の上限の計算に使う |
 | D1 `answers` | 接続の応答の控え。60 秒で無効になる |
 | D1 `daily_actions` | 判定と保存の回数 |
-| D1 `captures`、`readings` | 写真の場所と、写った計測 |
+| D1 `captures`、`readings` | 写真の場所と、写った計測。`readings.mode` で戦闘力と酔っ払い度を分ける |
 | R2 `captures/<持ち主>/<日付>/<時刻>-<ID>.jpg` | 写真と縮小版（`.thumb.jpg`） |
 | R2 `models/mask-tracker.task` | 高精度の追跡のモデル（任意） |
 | 端末（IndexedDB） | R2 へ送り終えていない写真。届いたら消す |
 | 端末（localStorage） | 設定と、送り終えていない利用時間 |
 
-表の定義は `worker/src/schema.sql` にあり、Worker が最初に使うときに作ります。撮影した写真は、先に端末へ控えてから送るので、通信が切れても失われません。
+表の定義は `worker/src/schema.sql` にあり、Worker が最初に使うときに作ります。酔っ払い度の 3 列（`mode`、`tipsy`、`previous_tipsy`）がない前の版の表には、Worker が列だけを足します。すでにある行は書き換えません。前の版の Worker に戻しても、そのまま動きます。撮影した写真は、先に端末へ控えてから送るので、通信が切れても失われません。
 
 ## 画面のファイル
 
@@ -195,7 +261,8 @@ sequenceDiagram
 | `main.js` | 全体の組み立て |
 | `live.js`、`usage.js` | GPT-Live との接続、つなぎ直し、利用時間 |
 | `scanner.js` | 合図から結果までの計測の流れ |
-| `board.js` | 被写体と計測の管理。DOM に触れない |
+| `measures.js` | 戦闘力と酔っ払い度の違いをまとめる |
+| `board.js`、`tipsy-board.js` | 被写体と計測の管理。DOM に触れない |
 | `tracks.js`、`tracker/` | 追跡 |
 | `hud.js`、`ring.js` | メーターの描画。画面、写真、録画で共通 |
 | `photo.js`、`store.js`、`album.js`、`zip.js` | 撮影、控えと送信、アルバム |

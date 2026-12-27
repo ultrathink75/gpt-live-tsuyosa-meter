@@ -49,7 +49,9 @@ CREATE TABLE IF NOT EXISTS captures (
 CREATE INDEX IF NOT EXISTS captures_time ON captures(owner, taken_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS captures_power ON captures(owner, power DESC, id DESC);
 
--- 計測。1 枚の画像に写った被写体ごとに 1 行
+-- 計測。1 枚の画像に写った被写体ごとに 1 行。
+-- mode は測ったもの（power: 戦闘力、tipsy: 酔っ払い度）。値は、power か tipsy のどちらか一方にだけ入る。
+-- この 3 列（mode、tipsy、previous_tipsy）がない前の版の表には、Worker が最初に使うときに列だけを足す（database.ts）
 CREATE TABLE IF NOT EXISTS readings (
   capture_id TEXT NOT NULL REFERENCES captures(id) ON DELETE CASCADE,
   position INTEGER NOT NULL,
@@ -67,6 +69,9 @@ CREATE TABLE IF NOT EXISTS readings (
   traits_en TEXT NOT NULL DEFAULT '',
   previous_ja TEXT,
   previous_en TEXT,
+  mode TEXT NOT NULL DEFAULT 'power',
+  tipsy INTEGER,
+  previous_tipsy INTEGER,
   PRIMARY KEY (capture_id, position)
 );
 CREATE INDEX IF NOT EXISTS readings_subject ON readings(subject_id);

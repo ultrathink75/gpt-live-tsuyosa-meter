@@ -1,6 +1,6 @@
 # エージェントへの指示
 
-ツヨサ計（`gpt-live-tsuyosa-meter`）は、GPT-Live-1.2 と Cloudflare Workers で、映像に映った相手の「戦闘力」を測って重ねて表示する Web アプリです。全体の説明は [docs/README.md](docs/README.md)、実機での確かめ方と調整する場所は [docs/testing.md](docs/testing.md) にあります。
+ツヨサ計（`gpt-live-tsuyosa-meter`）は、GPT-Live-1.2 と Cloudflare Workers で、映像に映った相手の「戦闘力」を測って重ねて表示する Web アプリです。宴会の雰囲気を測る「酔っ払い度」にも切り替えられます（[docs/tipsy.md](docs/tipsy.md)）。全体の説明は [docs/README.md](docs/README.md)、実機での確かめ方と調整する場所は [docs/testing.md](docs/testing.md) にあります。
 
 ## 持ち主との約束
 
@@ -34,7 +34,7 @@ Chrome がないとき: `TSUYOSA_CHANNEL=msedge` を付けると、Edge で試�
 ## 置き場所
 
 ```text
-public/shared/   戦闘力の式、観察の形、キャラクター、表示の文字（ブラウザと Worker の両方が読む）
+public/shared/   戦闘力と酔っ払い度の式、観察の形、キャラクター、表示の文字（ブラウザと Worker の両方が読む）
 public/js/       画面。変換なしの ES モジュール
 public/css/      見た目
 worker/src/      Worker（TypeScript）

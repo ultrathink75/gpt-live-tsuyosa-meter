@@ -1,12 +1,15 @@
 // 字幕。話し手ごとに文字を足していき、間があいたら新しい行にする。
-const GAP = 1600, KEEP = 6500;
+import { wantsTipsy } from "../shared/tipsy.js";
+
+const GAP = 1600, KEEP = 6500, HEARD_MS = 45_000;
 
 export class Captions {
-  constructor(root) { this.root = root; this.lines = { you:null, ai:null }; this.heardLog = []; this.shown = true; }
+  constructor(root) { this.root = root; this.lines = { you:null, ai:null }; this.heardLog = []; this.saidLog = []; this.shown = true; this.mode = "power"; }
   /** @param {{who:"you"|"ai", text:string}} piece */
   add({ who, text }, now = performance.now()) {
     if (!text) return;
-    if (who === "you") { this.heardLog.push({ text, now }); while (this.heardLog.length && now - this.heardLog[0].now > 25_000) this.heardLog.shift(); }
+    const log = who === "you" ? this.heardLog : this.saidLog;
+    log.push({ text, now }); while (log.length && now - log[0].now > HEARD_MS) log.shift();
     let line = this.lines[who];
     // 間があいたとき、または長くなって文が切れたところで、新しい行にする
     if (!line || now - line.at > GAP || (line.text.length > 36 && /[。！？.!?]\s*$/u.test(line.text))) { line?.element?.remove(); line = this.lines[who] = { text:"", at:now, element:null }; }
@@ -18,9 +21,17 @@ export class Captions {
   }
   /** 直前の発言。名乗りの確認と、「測って」の聞き取りに使う */
   heard(ms = 20_000, now = performance.now()) { return this.heardLog.filter(h => now - h.now < ms).map(h => h.text).join("").slice(-400); }
+  /** 直前の発言を、間があいたところで分けて返す。酔っ払い度の、話の手がかりに使う */
+  utterances(now = performance.now()) {
+    const out = [];
+    for (const h of this.heardLog) { if (now - h.now > HEARD_MS) continue; const last = out.at(-1); if (last && h.now - last.to <= GAP) { last.text += h.text; last.to = h.now; } else out.push({ text:h.text, from:h.now, to:h.now }); }
+    return out;
+  }
+  /** アプリの声が最近話した言葉。マイクに回り込んだ分を、発言から除くために使う */
+  said(now = performance.now()) { return this.saidLog.filter(h => now - h.now < HEARD_MS).map(h => h.text).join(""); }
   #recent(now) { return this.heardLog.filter(h => now - h.now < 7000 && !h.used); }
   /** 「測って」と頼む発言が、まだ計測に使われずに残っているか */
-  asking(now = performance.now()) { return wantsMeasure(this.#recent(now).map(h => h.text).join("")); }
+  asking(now = performance.now()) { return (this.mode === "tipsy" ? wantsTipsy : wantsMeasure)(this.#recent(now).map(h => h.text).join("")); }
   /** 頼まれていたら true。1 回の発言で何度も測り直さないよう、使った発言には印を付ける */
   requested(now = performance.now()) {
     const asked = this.asking(now);
@@ -29,6 +40,8 @@ export class Captions {
   }
   tick(now = performance.now()) { for (const who of ["you", "ai"]) { const line = this.lines[who]; if (line && now - line.at > KEEP) { line.element?.remove(); this.lines[who] = null; } } }
   show(on) { this.shown = on; if (!on) this.clear(); }
+  /** 会話が終わった。次の会話で、前の発言を根拠にしない */
+  forget() { this.heardLog = []; this.saidLog = []; }
   clear() { for (const who of ["you", "ai"]) { this.lines[who]?.element?.remove(); this.lines[who] = null; } }
   text() { return ["you", "ai"].map(who => this.lines[who]?.text.trim()).filter(Boolean); }
 }

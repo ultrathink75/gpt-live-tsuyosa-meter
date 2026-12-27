@@ -1,13 +1,13 @@
 // 画面の組み立て。映像の取得、GPT-Live との接続、計測、追跡、メーターの描画、撮影をつなぐ。
 import { Album } from "./album.js";
 import { api, errorText } from "./api.js";
-import { Board, readingRecord } from "./board.js";
 import { Captions } from "./captions.js";
 import { DemoLink } from "./demo.js";
 import { Dial } from "./dial.js";
 import { Hud, METER_DONE, fontSamples } from "./hud.js";
 import { Journal } from "./journal.js";
 import { Live } from "./live.js";
+import { MEASURES, SWITCHED } from "./measures.js";
 import { HIDDEN_MAX, WakeLock, canShareScreen, hiddenPart, listDevices, openBoth, openCamera, openMic, openScreen } from "./media.js";
 import { analysisImage, composePhoto, cropSubject, grabStill } from "./photo.js";
 import { Recorder, canRecord } from "./recorder.js";
@@ -19,16 +19,18 @@ import { Frame, trackSize } from "./tracker/frame.js";
 import { MaskEngine, maskSupport, modelKept } from "./tracker/mask.js";
 import { Tracks } from "./tracks.js";
 import { download } from "./zip.js";
-import { CHARACTER_BY_ID } from "../shared/characters.js";
-import { readingText, subjectTitle, subjectTraits } from "../shared/format.js";
-import { powerTier } from "../shared/power.js";
+import { basisOf, gaugeOf, modeOf, titleOf, traitsOf, valueOf, valueText } from "../shared/reading.js";
+import { ALERTS, DISCLAIMER, alertOf, usableSpeech } from "../shared/tipsy.js";
 
 const $ = id => document.getElementById(id);
 const journal = new Journal();
-const settings = new Settings(), sounds = new Sounds(), board = new Board(), captions = new Captions($("captions")), wake = new WakeLock(), dial = new Dial($("dial"));
+const settings = new Settings(), sounds = new Sounds(), captions = new Captions($("captions")), wake = new WakeLock(), dial = new Dial($("dial"));
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const video = $("video"), stage = $("stage"), canvas = $("hud"), pen = canvas.getContext("2d"), hud = new Hud(pen), speaker = new Audio();
 speaker.autoplay = true;
+// 測るもの（戦闘力 / 酔っ払い度）。計測盤はモードごとに分け、前のモードの値と混ざらないようにする
+const boards = Object.fromEntries(Object.entries(MEASURES).map(([k, m]) => [k, m.board()]));
+let mode = settings.get("mode"), board = boards[mode], bannerUntil = 0, warnedAt = -Infinity;
 const meters = new Map();       // 追いかけているメーター（被写体の ID ごと）
 let slips = [];                 // 計測が終わったときには画面にいなかった相手の札
 let config = null, link = null, source = null, mic = null, remoteVoice = null, recorder = null, limits = null;
@@ -196,23 +198,28 @@ function watchChange(f) {
 // ---- 計測 ------------------------------------------------------------
 const scanner = new Scanner({
   board, tracks,
+  mode:() => mode,
+  // 話の手がかり。計測の頼みとアプリ自身の声を除き、だれの話かを決める材料を添える
+  talk:at => ({ lines:usableSpeech(captions.utterances(), captions.said()), how:{ owner:settings.get("micMode") === "off" ? "off" : settings.get("voiceOwner") } }),
   grab:async () => {
     if (!source?.ready) return null;
     const time = lastTick = performance.now(), still = grabStill(source.element, source.width, source.height), truth = source.kind === "demo" ? link.truth() : null;
     tracks.push(readFrame(time), { pin:true, source:source.element });
     return { time, at:Date.now(), still, truth, source:source.kind, image:source.kind === "demo" ? "" : await analysisImage(still) };
   },
-  scan:async request => link instanceof DemoLink ? link.scan(request) : api("/api/scan", { json:{ rid:link.usage.rid, image:request.image, known:request.known, heard:request.heard, estimatePerson:settings.get("estimatePerson") }, timeout:20_000 }),
+  scan:async request => link instanceof DemoLink ? link.scan(request) : api("/api/scan", { json:{ rid:link.usage.rid, image:request.image, known:request.known, heard:request.heard, mode:request.mode, estimatePerson:settings.get("estimatePerson") }, timeout:20_000 }),
   heard:() => captions.heard(), estimatePerson:() => settings.get("estimatePerson"), link:() => link?.live ? link : null, speech:() => settings.get("speech"),
 });
 scanner.on("state", s => { scanning = s.scanning; if (s.scanning && (s.voice || !meters.size)) sounds.scan(); setState(state); });
+scanner.on("care", () => { journal.add("care"); warn("care"); });
+scanner.on("young", () => notice("子どもに見える相手は、酔っ払い度を測りません。"));
 scanner.on("trouble", ({ error }) => {
   journal.add("trouble", { status:error?.status ?? null, code:error?.body?.code ?? error?.name ?? null });
   if (error?.body?.closed) return;
   notice(errorText(error), { hold:error?.status === 429 || error?.login });
 });
 scanner.on("result", async ({ shot, entries, voice, timing }) => {
-  journal.add("scan", { voice, ...timing, engine:tracks.engine, trackMs:+tracks.ms.toFixed(1), subjects:entries.map(({ subject:s, reading:r, change, placed }) => ({ tag:s.tag, kind:s.kind, character:r.characterId, power:r.power, weapon:r.observation.weapon, stance:r.observation.stance, build:r.observation.build, muscle:r.observation.muscle, box:Object.values(s.box).map(v => +v.toFixed(3)), change, placed })) });
+  journal.add("scan", { voice, ...timing, engine:tracks.engine, trackMs:+tracks.ms.toFixed(1), subjects:entries.map(({ subject:s, reading:r, change, placed }) => ({ tag:s.tag, kind:s.kind, ...(mode === "tipsy" ? { tipsy:r.tipsy, fromVideo:r.fromVideo, fromSpeech:r.fromSpeech, why:r.why } : { character:r.characterId, power:r.power, weapon:r.observation.weapon, stance:r.observation.stance, build:r.observation.build, muscle:r.observation.muscle }), box:Object.values(s.box).map(v => +v.toFixed(3)), change, placed })) });
   const my = session, news = entries.filter(e => ["new", "changed", "repeat"].includes(e.change));
   const samples = entries.map(e => fontSamples(e.reading)).join("");
   // はじめて使う漢字の書体を読み込む。遅ければ先に出し、届いたところで描き直す
@@ -230,25 +237,55 @@ scanner.on("result", async ({ shot, entries, voice, timing }) => {
     missing.delete(id);
     slips = slips.filter(s => s.subject !== id);
     if (old && !old.hideAt && e.change === "same") continue;
-    meters.set(id, meterOf(e.reading, { id, change:e.change === "same" ? "back" : e.change, from:(e.change === "changed" && e.reading.previous?.power) || 0, shownAt,
+    meters.set(id, meterOf(e.reading, { id, change:e.change === "same" ? "back" : e.change, from:(e.change === "changed" && e.reading.previous && valueOf(e.reading.previous)) || 0, shownAt,
       // すでに出ているメーターは出したまま、数字と針だけを動かす
       stay:!!old && !old.hideAt, box:old?.box, side:old?.side, plateAt:old?.plateAt }));
     if (entries.indexOf(e) === 0) aim = e.subject.box.x + e.subject.box.w / 2;
   }
   showReadout();
   if (!news.length) return;
-  sounds.roll(powerTier(Math.max(...news.map(e => e.reading.power ?? 0))));
+  sounds.roll(gaugeOf(news[0].reading).tier(Math.max(...news.map(e => valueOf(e.reading) ?? 0))));
   if (settings.get("autoCapture")) await keep(shot, entries, voice ? "voice" : news.some(e => e.change === "changed") ? "changed" : "new", now);
 });
 
 function showReadout() {
   $("readout").replaceChildren(...[...meters.values(), ...slips].filter(m => !m.hideAt).map(m => {
-    const o = m.reading.observation, c = m.reading.characterId ? CHARACTER_BY_ID.get(m.reading.characterId) : null, l = settings.get("lang"), li = document.createElement("li");
+    const l = settings.get("lang"), { reading } = m, before = reading.previous, name = gaugeOf(reading).label[l], basis = basisOf(reading, l), li = document.createElement("li");
     li.lang = l;
-    li.textContent = [subjectTitle(o, c, l), ...subjectTraits(o, c, l)].join(l === "en" ? ", " : "、") + (l === "en" ? `. Power ${readingText(m.reading, l)}` : `。戦闘力 ${readingText(m.reading, l)}`) + (m.reading.previous ? (l === "en" ? `, before ${readingText(m.reading.previous, l)}` : `、前回 ${readingText(m.reading.previous, l)}`) : "");
+    li.textContent = [titleOf(reading, l), ...traitsOf(reading, l)].join(l === "en" ? ", " : "、") + (l === "en" ? `. ${name} ${valueText(reading, l)}` : `。${name} ${valueText(reading, l)}`) + (before ? (l === "en" ? `, before ${valueText(before, l)}` : `、前回 ${valueText(before, l)}`) : "") + (basis ? (l === "en" ? `. ${basis}` : `。${basis}`) : "");
     return li;
   }));
 }
+
+// ---- 測るものの切り替え ----------------------------------------------------
+const BANNER_MS = 3000;      // 断り書きは、酔っ払い度で測り始めたときだけ、小さく出す
+const banner = () => mode === "tipsy" && performance.now() < bannerUntil ? DISCLAIMER[settings.get("lang")] : "";
+const showBanner = () => { if (mode === "tipsy") bannerUntil = performance.now() + BANNER_MS; };
+/** 体調の訴えや運転の話が聞こえたら、判定を待たずに知らせる。同じ知らせを続けて出さない */
+function listenForTrouble() {
+  const kind = alertOf(captions.utterances().at(-1)?.text ?? "");
+  if (!kind || performance.now() - warnedAt < 20_000) return;
+  warn(kind);
+}
+function warn(kind) { warnedAt = performance.now(); notice(ALERTS[kind], { hold:true }); }
+function applyMode() {
+  const next = settings.get("mode");
+  if (next !== mode) {
+    // 前のモードで測っている途中の結果は捨て、メーターも消す
+    forget();
+    mode = next; board = scanner.board = boards[mode]; bannerUntil = 0;
+    journal.add("mode", { mode });
+    if (link instanceof Live) { link.options = { ...link.options, mode }; if (link.instruct(SWITCHED[mode])) link.think(board.summary()); }
+    if (link instanceof DemoLink) link.setMode(mode);
+    if (link?.live) showBanner();
+  }
+  captions.mode = mode;
+  document.body.dataset.mode = mode;
+  document.querySelector(`[name=mode][value=${mode}]`).checked = true;
+  dial.setMode(mode);
+  if (!alone && navigator.mediaDevices?.getUserMedia) $("startNote").textContent = START_NOTE[mode];
+}
+const START_NOTE = { power:$("startNote").textContent, tipsy:"映像と音声は OpenAI に送られます。写る人に断り、未成年の参加者がいないか確かめてから始めてください。数値は遊びで、運転や体調の判断には使えません。" };
 
 // ---- 撮影 ------------------------------------------------------------
 let store = new CaptureStore();
@@ -256,7 +293,7 @@ async function keep(shot, entries, reason, shownAt = null) {
   try {
     const { image, thumb, width, height } = await composePhoto({ still:shot.still, meters:entries.map(e => ({ id:e.subject.id, box:e.box ?? e.subject.box, reading:e.reading, change:e.change })), lang:settings.get("lang"), at:shot.at, seal:reason !== "manual" });
     const id = crypto.randomUUID();
-    await store.add({ id, meta:{ id, takenAt:shot.at, width, height, source:shot.source, reason, readings:entries.map(readingRecord) }, image, thumb });
+    await store.add({ id, meta:{ id, takenAt:shot.at, width, height, source:shot.source, reason, readings:entries.map(e => MEASURES[modeOf(e.reading.mode)].record(e)) }, image, thumb });
     // 数字が止まってから、検定印を押す
     const wait = shownAt === null ? 0 : Math.max(0, shownAt + METER_DONE - performance.now());
     setTimeout(() => {
@@ -289,7 +326,7 @@ async function toggleRecording() {
     sounds.unlock();
     recorder = new Recorder({
       context:sounds.context, audio:[mic?.stream ?? null, remoteVoice, sounds.out],
-      frame:() => source?.ready ? { source:source.element, width:source.width, height:source.height, mirror:source.mirror, meters:drawable(performance.now()).map(m => ({ ...m, side:undefined, plateAt:null, ease:0 })), slips, captions:settings.get("captions") ? captions.text() : [], captionSpace:settings.get("captions") } : null,
+      frame:() => source?.ready ? { source:source.element, width:source.width, height:source.height, mirror:source.mirror, meters:drawable(performance.now()).map(m => ({ ...m, side:undefined, plateAt:null, ease:0 })), slips, captions:settings.get("captions") ? captions.text() : [], captionSpace:settings.get("captions"), banner:banner() } : null,
     });
   } catch { recorder = null; notice("このブラウザでは録画を始められませんでした。"); return; }
   const mine = recorder;
@@ -343,10 +380,11 @@ function draw(now) {
   const goal = scanning && !calm ? 0.5 + 0.47 * Math.sin(now / 380) : aim;
   cursor += (goal - cursor) * Math.min(1, dt / 90);
   hud.drawFrame({ now, area, cursor, strength });
+  const head = Math.max(14, hud.drawBanner({ area, text:banner(), scale:0.8 }));
   // 銘板は、縁の物差しと、字幕や「押して話す」の場所を空けて置く
   const foot = (settings.get("captions") ? (h > 520 ? 78 : 46) : 14) + ($("talk").hidden ? 0 : 70);
   for (const m of list) m.ease = Math.min(1, dt / 70);
-  hud.drawMeters({ now, area, safe:{ x:0, y:14, w, h:h - 14 - foot }, view:viewOf(w, h), meters:list, slips });
+  hud.drawMeters({ now, area, safe:{ x:0, y:head, w, h:h - head - foot }, view:viewOf(w, h), meters:list, slips });
 }
 
 // ---- 会話の開始と終了 ----------------------------------------------------
@@ -377,7 +415,7 @@ async function begin({ takeover = false } = {}) {
     sounds.power(true);
     void refreshDevices();
     wireLink(new Live());
-    await link.open({ mic:mic.track, video:videoTrack, takeover, options:{ voice:settings.get("voice"), eagerness:settings.get("eagerness"), speech:settings.get("speech"), estimatePerson:settings.get("estimatePerson"), autoReconnect:settings.get("autoReconnect") } });
+    await link.open({ mic:mic.track, video:videoTrack, takeover, options:{ mode, voice:settings.get("voice"), eagerness:settings.get("eagerness"), speech:settings.get("speech"), estimatePerson:settings.get("estimatePerson"), autoReconnect:settings.get("autoReconnect") } });
     if (my === session) void prepareTracking();
   } catch (e) {
     stream?.getTracks().forEach(t => t.stop());
@@ -393,7 +431,7 @@ function beginDemo() {
   session++;
   notice("");
   sounds.on = settings.get("sound"); sounds.unlock();
-  wireLink(new DemoLink(stage));
+  wireLink(new DemoLink(stage, mode));
   source = { kind:"demo", element:stage, mirror:false, get width() { return stage.width; }, get height() { return stage.height; }, ready:true };
   $("window").removeAttribute("data-mirror");
   video.hidden = true; stage.hidden = false;
@@ -409,6 +447,7 @@ function wireLink(next) {
   next.on("state", s => {
     if (!current()) return;
     if (s.state === "live") {
+      if (!startedAt) showBanner();
       startedAt ||= performance.now();
       wake.set(settings.get("keepAwake"));
       if (next instanceof Live) { next.think(board.summary()); if (!source) lostSource(); }
@@ -416,10 +455,11 @@ function wireLink(next) {
     if (s.state !== "idle") setState(s.state, s.state === "reconnecting" ? `つなぎ直しています（${s.tries}/${s.max ?? 5}）` : "");
   });
   next.on("trouble", ({ code }) => journal.add("live-error", { code }));
-  next.on("delegation", ({ id }) => { if (!current()) return; journal.add("delegation", { asked:captions.asking() }); scanner.request({ id, voice:captions.requested() }); });
+  next.on("delegation", ({ id }) => { if (!current()) return; const asked = captions.asking(); journal.add("delegation", { asked }); scanner.request({ id, voice:captions.requested() }); });
   next.on("transcript", t => {
     if (!current()) return;
     captions.add(t);
+    if (t.who === "you" && mode === "tipsy") listenForTrouble();
     // 声で頼まれたのに GPT-Live が計測を任せてこないときは、アプリが代わりに始める
     if (t.who === "you" && next instanceof Live && captions.asking()) { clearTimeout(askTimer); askTimer = setTimeout(() => { if (current() && next.live && captions.requested()) scanner.request({ voice:true }); }, 2600); }
   });
@@ -447,7 +487,7 @@ function finish() {
   source = mic = link = remoteVoice = null;
   startedAt = 0; scanning = false;
   speaker.srcObject = null; video.srcObject = null;
-  forget(); captions.clear(); wake.set(false); sounds.power(false);
+  forget(); captions.clear(); captions.forget(); bannerUntil = 0; warnedAt = -Infinity; wake.set(false); sounds.power(false);
   $("start").classList.remove("open");
   showSource(); setState("idle"); dial.check(calm);
 }
@@ -504,6 +544,7 @@ document.addEventListener("pointerdown", e => { if (!$("sourceMenu").hidden && !
 function applySpeech() { const on = settings.get("speech"); $("speechButton").setAttribute("aria-pressed", String(on)); $("speechLabel").textContent = on ? "声 入" : "声 切"; $("speechButton").querySelector("use").setAttribute("href", on ? "#i-voice" : "#i-mute"); speaker.muted = !on; }
 $("speechButton").onclick = () => settings.set("speech", !settings.get("speech"));
 for (const r of document.querySelectorAll("[name=lang]")) r.onchange = () => settings.set("lang", r.value);
+for (const r of document.querySelectorAll("[name=mode]")) r.onchange = () => settings.set("mode", r.value);
 function applyLanguage() { const l = settings.get("lang"); document.querySelector(`[name=lang][value=${l}]`).checked = true; for (const m of [...meters.values(), ...slips]) m.lang = l; dial.setLanguage(l); $("brand").textContent = l === "en" ? "Tsuyosa Meter" : "ツヨサ計"; showReadout(); }
 
 const talk = $("talk"), press = on => { talk.setAttribute("aria-pressed", String(on)); applyMic(on); };
@@ -519,6 +560,7 @@ for (const input of document.querySelectorAll("[data-setting]")) {
 }
 function showSettings() { for (const input of document.querySelectorAll("[data-setting]")) { const v = settings.get(input.dataset.setting); if (input.type === "checkbox") input.checked = v; else input.value = String(v); } }
 settings.watch((key, value) => {
+  if (key === "mode") { applyMode(); dial.check(calm); }
   if (key === "lang") applyLanguage();
   if (key === "speech") { applySpeech(); link?.instruct?.(value ? "音声が入りました。計測の結果を、これまでの決まりどおり、ひとことで伝えてください。このことは口に出さないでください。" : "音声が切られました。見張りと計測の委任は続け、声は出さないでください。"); }
   if (key === "sound") sounds.on = value;
@@ -597,9 +639,9 @@ function applyConfig() {
   $("storageNote").textContent = config?.captures ? (config.retentionDays ? `R2 に保存し、${config.retentionDays} 日で自動的に消します。` : "R2 に保存します。自動では消えません。") : store.persistent ? "R2 の設定がないので、この端末の中だけに残します。" : "この画面を閉じると消えます。残したい写真は保存してください。";
 }
 async function boot() {
-  applyLanguage(); applySpeech(); showSettings(); showSource(); setState("idle"); captions.show(settings.get("captions"));
+  applyMode(); applyLanguage(); applySpeech(); showSettings(); showSource(); setState("idle"); captions.show(settings.get("captions"));
   if (!navigator.mediaDevices?.getUserMedia) { $("startButton").disabled = true; $("startNote").textContent = "このブラウザではカメラを使えません。https のページを、Chrome か Safari で開いてください。"; }
-  void Promise.all([["900", "戦闘力前回検万億千百計ツヨサ"], ["700", "竹刀構え"]].map(([w, t]) => document.fonts.load(`${w} 20px 'Zen Kaku Gothic New'`, t)).concat(document.fonts.load("800 40px 'Saira Extra Condensed'", "0123456789"))).then(() => hud.refresh()).catch(() => {});
+  void Promise.all([["900", "戦闘力酔っ払い度前回検万億千百計ツヨサ"], ["700", "竹刀構え"]].map(([w, t]) => document.fonts.load(`${w} 20px 'Zen Kaku Gothic New'`, t)).concat(document.fonts.load("800 40px 'Saira Extra Condensed'", "0123456789"))).then(() => hud.refresh()).catch(() => {});
   dial.check(calm);
   requestAnimationFrame(draw);
   if (new URLSearchParams(location.search).has("demo")) setTimeout(beginDemo, calm ? 0 : 1500);

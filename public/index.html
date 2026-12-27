@@ -59,6 +59,8 @@
   </main>
 
   <nav class="face" aria-label="操作">
+    <fieldset class="rocker" id="modeSwitch"><legend class="unseen">測るもの</legend>
+      <label><input type="radio" name="mode" value="power" checked><span>戦闘力</span></label><label><input type="radio" name="mode" value="tipsy"><span>酔っ払い度</span></label></fieldset>
     <div class="keys">
       <button class="key" id="albumButton" type="button"><span class="slot" id="albumSlot"><svg><use href="#i-album"/></svg></span><span class="label">アルバム</span></button>
       <button class="key" id="photoButton" type="button" disabled><span class="slot"><svg><use href="#i-shutter"/></svg></span><span class="label">写真</span></button>
@@ -80,9 +82,13 @@
   <form method="dialog" class="sheet-head"><h2 id="settingsTitle">設定</h2><button class="sheet-close" aria-label="設定を閉じる"><svg><use href="#i-close"/></svg></button></form>
   <div class="sheet-body">
     <section><h3>計測</h3>
-      <label class="row"><span>人の年代・性別・体格を推定する<small>切ると、人は武器と構えだけで測ります。</small></span><input type="checkbox" role="switch" data-setting="estimatePerson"></label>
+      <label class="row"><span>人の年代・性別・体格を推定する<small>切ると、人は武器と構えだけで測ります。酔っ払い度では、入れていても使いません。</small></span><input type="checkbox" role="switch" data-setting="estimatePerson"></label>
       <label class="row"><span>映像が大きく変わったら、もう一度見てもらう<small>GPT-Live が相手を見落とすときに入れてください。</small></span><input type="checkbox" role="switch" data-setting="nudge"></label>
       <label class="row"><span>メーターの追いかけ方<small id="trackingNote">この端末で使える方法を調べています。</small></span><select data-setting="tracking"><option value="auto">高精度を優先</option><option value="standard">標準</option></select></label>
+    </section>
+    <section><h3>酔っ払い度</h3>
+      <label class="row"><span>話の内容をだれの分にするか<small>「話している人」は、話しているのが見えた人、分からなければいちばん大きく写っている人の分にします。</small></span><select data-setting="voiceOwner"><option value="auto">話している人</option><option value="subject">いちばん大きく写っている人</option><option value="off">話は使わない</option></select></label>
+      <p class="hint">飲み物、身ぶり、笑い声、服装、宴会の卓、話の内容で決める遊びの数値です。低くても、運転してよい、体調がよいという意味ではありません。小学生以下に見える子どもと、横になっている人は測りません。未成年の参加者がいないかは、始める前に確かめてください。</p>
     </section>
     <section><h3>撮影</h3>
       <label class="row"><span>計測した瞬間に撮影する<small id="storageNote">撮影した画像はアルバムに残ります。</small></span><input type="checkbox" role="switch" data-setting="autoCapture"></label>
@@ -114,7 +120,7 @@
   <div class="album-tools">
     <fieldset class="tabs" id="albumKind"><legend class="unseen">写っている相手で絞り込む</legend>
       <label><input type="radio" name="kind" value="" checked><span>すべて</span></label><label><input type="radio" name="kind" value="person"><span>人</span></label><label><input type="radio" name="kind" value="animal"><span>動物</span></label><label><input type="radio" name="kind" value="character"><span>キャラクター</span></label></fieldset>
-    <fieldset class="tabs" id="albumSort"><legend class="unseen">並べ方</legend><label><input type="radio" name="sort" value="time" checked><span>新しい順</span></label><label><input type="radio" name="sort" value="power"><span>強い順</span></label></fieldset>
+    <fieldset class="tabs" id="albumSort"><legend class="unseen">並べ方</legend><label><input type="radio" name="sort" value="time" checked><span>新しい順</span></label><label><input type="radio" name="sort" value="power"><span>強い順</span></label><label><input type="radio" name="sort" value="tipsy"><span>酔っ払い度順</span></label></fieldset>
     <button type="button" class="plain" id="albumPick" aria-pressed="false">選ぶ</button>
   </div>
   <div class="album-body" id="albumBody" tabindex="-1"></div>

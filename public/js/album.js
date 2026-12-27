@@ -1,6 +1,6 @@
 // アルバム。R2 に保存した画像と、まだ端末にある画像を、1 つの並びで見せる。
 import { api, errorText } from "./api.js";
-import { splitDisplay } from "../shared/format.js";
+import { LABELS, splitDisplay } from "../shared/format.js";
 import { download, makeZip } from "./zip.js";
 
 const $ = id => document.getElementById(id);
@@ -9,17 +9,23 @@ const dayName = new Intl.DateTimeFormat("ja-JP", { year:"numeric", month:"long",
 const stamp = at => { const d = new Date(at), two = n => String(n).padStart(2, "0"); return `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`; };
 const share = files => navigator.canShare?.({ files }) ? navigator.share({ files }) : null;
 
-/** 数字は計器の書体で、単位や言葉は小さく添える */
+const isTipsy = r => r?.mode === "tipsy", gaugeName = (r, lang = "ja") => LABELS[lang][isTipsy(r) ? "tipsy" : "power"];
+/** 数字は計器の書体で、単位や言葉は小さく添える。酔っ払い度は、戦闘力と見分けられるよう名前を付ける */
 function figure(reading, lang) {
   const text = lang === "en" ? reading.displayEn : reading.displayJa, v = splitDisplay(text), b = document.createElement("b");
+  if (isTipsy(reading)) b.append(make("small", { className:"gauge", textContent:gaugeName(reading, lang) }));
   if (v.text) { b.className = "words"; b.textContent = v.text; return b; }
   if (v.prefix) b.append(make("small", { textContent:v.prefix }));
   for (const p of v.parts) { b.append(p.digits); if (p.unit) b.append(make("small", { textContent:p.unit })); }
   if (v.suffix) b.append(make("small", { textContent:v.suffix }));
   return b;
 }
-/** 強い順。一覧に出す数値と、名前の並びをそろえる */
-const ranked = c => [...c.readings].sort((a, b) => (b.power ?? -1) - (a.power ?? -1));
+/** 値の大きい順。一覧に出す数値と、名前の並びをそろえる。1 枚の写真に、戦闘力と酔っ払い度は混ざらない */
+const valueOf = r => (isTipsy(r) ? r.tipsy : r.power) ?? -1;
+const ranked = c => [...c.readings].sort((a, b) => valueOf(b) - valueOf(a));
+/** 並べ替えに使う、写真ごとの値 */
+const best = (c, sort) => sort === "tipsy" ? c.readings.reduce((m, r) => isTipsy(r) ? Math.max(m, r.tipsy ?? -1) : m, -1) : c.power ?? -1;
+const ORDER = { power:"強い順", tipsy:"酔っ払い度順" };
 
 export class Album {
   /** @param {{store:import("./store.js").CaptureStore, lang:()=>string, remote:()=>boolean, ask:(text:string, yes:string)=>Promise<boolean>, onOpen?:()=>void, onClose?:()=>void}} parts */
@@ -62,7 +68,7 @@ export class Album {
     this.#sort();
     this.#render();
   }
-  #sort() { const by = this.#filter().sort; this.items.sort((a, b) => by === "power" ? (b.power ?? -1) - (a.power ?? -1) || b.takenAt - a.takenAt : b.takenAt - a.takenAt); }
+  #sort() { const by = this.#filter().sort; this.items.sort((a, b) => ORDER[by] ? best(b, by) - best(a, by) || b.takenAt - a.takenAt : b.takenAt - a.takenAt); }
   async #more(button) {
     button.disabled = true;
     const f = this.#filter(), round = this.round;
@@ -97,7 +103,7 @@ export class Album {
     }
     let day = "", grid = null;
     for (const c of this.items) {
-      const name = sort === "time" ? dayName.format(c.takenAt) : "強い順";
+      const name = sort === "time" ? dayName.format(c.takenAt) : ORDER[sort];
       if (name !== day) { day = name; const n = this.items.filter(i => sort !== "time" || dayName.format(i.takenAt) === name).length; grid = make("div", { className:"shots" }); parts.push(make("h3", { className:"day" }, name, make("small", { textContent:`${n} 枚` })), grid); }
       const list = ranked(c), [r] = list, who = list.map(x => lang === "en" ? x.titleEn : x.titleJa).join(lang === "en" ? " / " : "、") || "計測なし";
       const image = make("img", { src:this.source(c, "thumb"), alt:"", loading:"lazy", decoding:"async" });
@@ -106,7 +112,7 @@ export class Album {
       image.width = c.width; image.height = c.height;
       pic.dataset.shape = c.height > c.width * 1.1 ? "tall" : "wide";
       if (c.local && this.remote()) pic.append(make("span", { className:"badge", textContent:c.local.state === "local" ? "端末のみ" : "送信待ち" }));
-      const meta = make("div", { className:"meta" }, make("span", { className:"unseen", textContent:r ? "戦闘力" : "" }), r ? figure(r, lang) : make("b", { className:"words", textContent:"写真" }), make("time", { textContent:clock.format(c.takenAt).slice(0, 5) }), make("span", { className:"who", textContent:who }));
+      const meta = make("div", { className:"meta" }, make("span", { className:"unseen", textContent:r && !isTipsy(r) ? "戦闘力" : "" }), r ? figure(r, lang) : make("b", { className:"words", textContent:"写真" }), make("time", { textContent:clock.format(c.takenAt).slice(0, 5) }), make("span", { className:"who", textContent:who }));
       const shot = make("button", { type:"button", className:"shot" }, pic, meta);
       if (this.picking) shot.setAttribute("aria-pressed", String(this.picked.has(c.id)));
       shot.onclick = () => { if (!this.picking) return void this.#view(c); this.picked.has(c.id) ? this.picked.delete(c.id) : this.picked.add(c.id); shot.setAttribute("aria-pressed", String(this.picked.has(c.id))); this.#count(); };
@@ -124,7 +130,7 @@ export class Album {
     this.current = c;
     const lang = this.lang(), names = ranked(c).map(r => lang === "en" ? r.titleEn : r.titleJa);
     $("viewerImage").src = this.source(c, "image");
-    $("viewerImage").alt = c.readings.map(r => `${r.titleJa}、戦闘力 ${r.displayJa}`).join("。") || "写真";
+    $("viewerImage").alt = c.readings.map(r => `${r.titleJa}、${gaugeName(r)} ${r.displayJa}`).join("。") || "写真";
     $("viewerTitle").textContent = names.join(lang === "en" ? " / " : "、") || "写真";
     $("viewerTime").textContent = `${dayName.format(c.takenAt)} ${clock.format(c.takenAt)}`;
     $("viewerReadings").replaceChildren(...ranked(c).map(r => {
@@ -158,7 +164,7 @@ export class Album {
     try {
       const files = [];
       for (const [i, c] of list.entries()) { $("albumPicked").textContent = `画像を集めています ${i + 1} / ${list.length}`; files.push({ name:this.#name(c), blob:await this.#blob(c), at:c.takenAt }); }
-      const table = ["日時,特徴,持ち物など,戦闘力,前回", ...list.flatMap(c => c.readings.map(r => [`${dayName.format(c.takenAt)} ${clock.format(c.takenAt)}`, r.titleJa, r.traitsJa, r.displayJa, r.previousJa ?? ""].map(v => `"${String(v).replaceAll('"', '""')}"`).join(",")))].join("\r\n");
+      const table = ["日時,特徴,持ち物など,戦闘力,前回,酔っ払い度,前回の酔っ払い度", ...list.flatMap(c => c.readings.map(r => [`${dayName.format(c.takenAt)} ${clock.format(c.takenAt)}`, r.titleJa, r.traitsJa, ...(isTipsy(r) ? ["", "", r.displayJa, r.previousJa ?? ""] : [r.displayJa, r.previousJa ?? "", "", ""])].map(v => `"${String(v).replaceAll('"', '""')}"`).join(",")))].join("\r\n");
       files.push({ name:"readings.csv", blob:new Blob(["\ufeff" + table], { type:"text/csv" }) });
       download(await makeZip(files), `tsuyosa-${stamp(Date.now())}.zip`);
       $("albumPicked").textContent = `${list.length} 枚を ZIP にまとめました`;

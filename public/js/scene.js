@@ -1,5 +1,6 @@
 // 体験モードの舞台。カメラの代わりに、動く絵を描く。
 // 剣道の稽古場に人が現れ、竹刀を取って構え、猫が通り、テレビがつく。すべてこのアプリのために描いたもの。
+// 酔っ払い度では同じ場所が打ち上げの席になる。竹刀の代わりにジョッキを持ち、乾杯し、頭にネクタイを巻く。
 
 const C = { wall:"#8d9284", wallDark:"#777c70", beam:"#5a4a38", floor:"#b08d5f", floorDark:"#9a7a50", light:"#efe6cf", paper:"#f1ead8", skin:"#e2b48e", skinDark:"#c99a75", hair:"#2b2a2e", gi:"#eef0ea", giShade:"#cfd3cb", hakama:"#2a3352", hakamaDark:"#1d2440", bamboo:"#d9bd7c", leather:"#f3ece0", cat:"#f2ede4", orange:"#d98a45", black:"#3a3536", screen:"#101622" };
 export const LENGTH = 47000;
@@ -10,7 +11,7 @@ const step = (t, a, b) => ease((t - a) / (b - a));
 const lerp = (a, b, t) => a + (b - a) * t;
 
 export class Scene {
-  constructor(canvas) { this.canvas = canvas; this.ctx = canvas.getContext("2d"); this.actors = {}; }
+  constructor(canvas) { this.canvas = canvas; this.ctx = canvas.getContext("2d"); this.actors = {}; this.party = false; }
 
   resize(w, h) { if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; this.back = null; } }
 
@@ -21,6 +22,11 @@ export class Scene {
     const walkIn = step(s, 1.2, 4.6), leave = step(s, 39, 43.5), hold = step(s, 9.6, 10.6) * (1 - step(s, 38, 38.8)), guard = step(s, 10.8, 11.8) * (1 - step(s, 37, 38));
     const lift = step(s, 25.6, 26.1) * (1 - step(s, 26.35, 26.55)), hit = step(s, 26.35, 26.55) * (1 - step(s, 28.2, 29));
     const catIn = step(s, 14.6, 17.8), catOut = step(s, 40.5, 42.5), arch = step(s, 30.4, 31) * (1 - step(s, 39.5, 40.5)), tv = step(s, 19.6, 19.9) * (1 - step(s, 35, 35.2));
+    if (this.party) return {
+      s, person:{ on:s > 1.2 && s < 43.5, x:lerp(-0.18, 0.4, walkIn) + 0.9 * leave, walking:(walkIn > 0 && walkIn < 1) || (leave > 0 && leave < 1), hold, guard:0, lift:0, hit:0, reach:step(s, 8.6, 9.5) * (1 - step(s, 9.7, 10.6)), toast:step(s, 14, 14.8) * (1 - step(s, 21, 21.8)) + step(s, 32, 32.8) * (1 - step(s, 37, 38)), tie:step(s, 24.6, 25) },
+      cat:{ on:s > 14.6 && s < 42.5, x:lerp(1.2, 0.79, catIn) + 0.45 * catOut, walking:(catIn > 0 && catIn < 1) || (catOut > 0 && catOut < 1), sit:step(s, 18, 18.7) * (1 - step(s, 40, 40.4)), arch:0, right:catOut > 0 },
+      tv:0,
+    };
     return {
       s, person:{ on:s > 1.2 && s < 43.5, x:lerp(-0.18, 0.4, walkIn) + 0.9 * leave + 0.045 * hit, walking:(walkIn > 0 && walkIn < 1) || (leave > 0 && leave < 1), hold, guard, lift, hit, reach:step(s, 8.6, 9.5) * (1 - step(s, 9.7, 10.6)) },
       cat:{ on:s > 14.6 && s < 42.5, x:lerp(1.2, 0.79, catIn) + 0.45 * catOut, walking:(catIn > 0 && catIn < 1) || (catOut > 0 && catOut < 1), sit:step(s, 18, 18.7) * (1 - step(s, 30, 30.4)), arch, right:catOut > 0 },
@@ -128,8 +134,8 @@ export class Scene {
     g.fillStyle = C.skinDark;
     for (const [u, v] of feet) { const [fx, fy] = [x + u * H, floor - v * H]; g.beginPath(); g.ellipse(fx + 0.022 * H, fy - 0.006 * H, 0.043 * H, 0.016 * H, 0, 0, 7); g.fill(); }
     // 肩、ひじ、手。姿勢ごとの位置を混ぜる
-    const pose = (rest, reach, hold, guard, lift, hit) => { let u = lerp(rest[0], hold[0], P.hold), v = lerp(rest[1], hold[1], P.hold); u = lerp(u, reach[0], P.reach); v = lerp(v, reach[1], P.reach); u = lerp(u, guard[0], P.guard); v = lerp(v, guard[1], P.guard); u = lerp(u, lift[0], P.lift); v = lerp(v, lift[1], P.lift); u = lerp(u, hit[0], P.hit); v = lerp(v, hit[1], P.hit); return at(u, v); };
-    const swing = P.walking ? stride * 0.05 : 0, front = pose([0.075 - swing, 0.45], [0.27, 0.58], [0.1, 0.46], [0.19, 0.55], [0.09, 0.98], [0.3, 0.71]), back = pose([-0.06 + swing, 0.45], [-0.03, 0.47], [-0.055, 0.45], [0.105, 0.505], [0.02, 0.93], [0.215, 0.685]);
+    const pose = (rest, reach, hold, guard, lift, hit) => { let u = lerp(rest[0], hold[0], P.hold), v = lerp(rest[1], hold[1], P.hold); u = lerp(u, reach[0], P.reach); v = lerp(v, reach[1], P.reach); u = lerp(u, guard[0], P.guard); v = lerp(v, guard[1], P.guard); u = lerp(u, lift[0], P.lift); v = lerp(v, lift[1], P.lift); u = lerp(u, hit[0], P.hit); v = lerp(v, hit[1], P.hit); if (this.party && rest === FRONT) { u = lerp(lerp(u, 0.15, P.hold), 0.2, P.toast); v = lerp(lerp(v, 0.62, P.hold), 0.96, P.toast); } return at(u, v); };
+    const swing = P.walking ? stride * 0.05 : 0, FRONT = [0.075 - swing, 0.45], front = pose(FRONT, [0.27, 0.58], [0.1, 0.46], [0.19, 0.55], [0.09, 0.98], [0.3, 0.71]), back = pose([-0.06 + swing, 0.45], [-0.03, 0.47], [-0.055, 0.45], [0.105, 0.505], [0.02, 0.93], [0.215, 0.685]);
     const sf = at(0.045 + lean, 0.775), sb = at(-0.045 + lean, 0.77);
     const elbow = (a, b, bend) => { const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, ddx = b[0] - a[0], ddy = b[1] - a[1], l = Math.hypot(ddx, ddy) || 1; const need = Math.sqrt(Math.max(0, (0.165 * H) ** 2 - (l / 2) ** 2)); return [mx - ddy / l * need * bend, my + ddx / l * need * bend]; };
     const ef = elbow(sf, front, 1), eb = elbow(sb, back, 1);
@@ -139,7 +145,7 @@ export class Scene {
     limb([eb, back], 0.044, C.skinDark); limb([sb, eb, part(eb, back, 0.35)], 0.078, C.giShade);
     // 竹刀
     let tip = null;
-    if (P.hold > 0.01) {
+    if (P.hold > 0.01 && !this.party) {
       const angle = lerp(lerp(lerp(1.35, -0.62, P.guard), -2.35, P.lift), -0.16, P.hit), grip = P.guard > 0.05 || P.hit > 0 || P.lift > 0 ? back : front, len = 0.62 * H * P.hold, c = Math.cos(angle), s = Math.sin(angle);
       const tail = [grip[0] - c * 0.05 * H, grip[1] - s * 0.05 * H]; tip = [grip[0] + c * len, grip[1] + s * len];
       const p = f => part(tail, tip, f);
@@ -167,6 +173,19 @@ export class Scene {
     g.strokeStyle = "#23262f"; g.lineWidth = r * 0.085; g.beginPath(); g.roundRect(hx + r * 0.26, hy - r * 0.2, r * 0.46, r * 0.36, r * 0.1); g.moveTo(hx + r * 0.26, hy - r * 0.06); g.lineTo(hx - r * 0.26, hy); g.stroke();
     g.fillStyle = "#23262f"; g.beginPath(); g.arc(hx + r * 0.5, hy - r * 0.01, r * 0.07, 0, 7); g.fill();
     g.beginPath(); g.moveTo(hx + r * 0.4, hy + r * 0.56); g.lineTo(hx + r * 0.7, hy + r * 0.52); g.lineWidth = r * 0.07; g.stroke();
+    if (P.tie > 0.02) {
+      // 頭に巻いたネクタイ
+      g.save(); g.globalAlpha = P.tie; g.fillStyle = "#b8402f"; g.beginPath(); g.moveTo(hx - r * 1.04, hy - r * 0.42); g.quadraticCurveTo(hx - r * 0.1, hy - r * 0.86, hx + r * 0.86, hy - r * 0.6); g.lineTo(hx + r * 0.88, hy - r * 0.34); g.quadraticCurveTo(hx - r * 0.1, hy - r * 0.58, hx - r * 1.04, hy - r * 0.14); g.fill();
+      g.beginPath(); g.moveTo(hx - r * 0.96, hy - r * 0.36); g.lineTo(hx - r * 1.5, hy + r * 0.9 + sway * 4); g.lineTo(hx - r * 1.2, hy + r * 1.24 + sway * 4); g.lineTo(hx - r * 0.98, hy + r * 0.86 + sway * 4); g.lineTo(hx - r * 0.8, hy - r * 0.2); g.fill(); g.restore();
+    }
+    if (this.party && P.hold > 0.01) {
+      // ジョッキ。中身は描き分けない
+      const m = 0.052 * H, mx = front[0] + m * 0.9, my = front[1] - m * 0.4;
+      g.save(); g.globalAlpha = P.hold; g.strokeStyle = "rgba(245,247,250,.95)"; g.lineWidth = m * 0.24; g.beginPath(); g.roundRect(mx - m * 1.15, my - m * 0.62, m * 0.8, m * 1.2, m * 0.3); g.stroke();
+      g.fillStyle = "#eab54a"; g.beginPath(); g.roundRect(mx - m * 0.62, my - m * 0.9, m * 1.3, m * 1.9, m * 0.16); g.fill(); g.lineWidth = m * 0.12; g.stroke();
+      g.fillStyle = "#fffdf4"; for (const [dx, k] of [[-0.4, 0.34], [0.02, 0.42], [0.44, 0.34]]) { g.beginPath(); g.arc(mx + m * dx, my - m * 0.92, m * k, 0, 7); g.fill(); }
+      g.restore();
+    }
     // 手前の腕
     limb([ef, front], 0.047, C.skin); limb([sf, ef, part(ef, front, 0.35)], 0.086, C.gi);
     g.strokeStyle = C.giShade; g.lineWidth = 0.006 * H; g.beginPath(); g.moveTo(...part(sf, ef, 0.3)); g.lineTo(...part(sf, ef, 0.95)); g.stroke();
@@ -222,4 +241,12 @@ export function describeScene(scene, S) {
   if (a.screen && S.tv > 0.9) list.push({ ...base, kind:"character", box:grid(a.screen.box), character_id:"frieza_1st_form", name_ja:"フリーザ", name_en:"Frieza" });
   if (a.cat && a.cat.box.w > 0.03) list.push({ ...base, kind:"animal", size:"small", box:grid(a.cat.box), name_ja:"三毛猫", name_en:"Calico cat", stance:S.cat.arch > 0.5 ? "ready" : "relaxed" });
   return list;
+}
+
+/** 酔っ払い度の答え。猫は測らないので入れない。talking は、体験用の声を出している間だけ true */
+export function describeParty(scene, S, talking) {
+  const { person:a } = scene.actors, P = S.person;
+  if (!a || a.box.w <= 0.03) return [];
+  const box = [a.box.x, a.box.y, a.box.x + a.box.w, a.box.y + a.box.h].map(v => Math.round(v * 999)), cues = [...(P.hold > 0.6 ? ["drink"] : []), ...(P.toast > 0.6 ? ["cheers"] : []), ...(P.tie > 0.6 ? ["tie_on_head"] : [])];
+  return [{ kind:"person", track:"", box, age_group:"adult", resting:false, talking, cues, drink_ja:P.hold > 0.6 ? "ジョッキ" : "", drink_en:P.hold > 0.6 ? "Beer mug" : "", name_ja:"", name_en:"", traits_ja:["剣道着", "眼鏡"], traits_en:["Kendo uniform", "Glasses"] }];
 }

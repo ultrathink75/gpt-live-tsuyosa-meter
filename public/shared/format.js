@@ -92,6 +92,6 @@ export function readingText(reading, lang = "ja") {
 }
 
 export const LABELS = {
-  ja: { power:"戦闘力", before:"前回", official:"公式の値", noOfficial:"公式値なし", at:"計測" },
-  en: { power:"Power", before:"Before", official:"Official value", noOfficial:"No official value", at:"Measured" },
+  ja: { power:"戦闘力", tipsy:"酔っ払い度", before:"前回", official:"公式の値", noOfficial:"公式値なし", at:"計測" },
+  en: { power:"Power", tipsy:"Tipsiness", before:"Before", official:"Official value", noOfficial:"No official value", at:"Measured" },
 };

@@ -65,11 +65,15 @@ export async function start({ vars = {}, bucket = true, openai } = {}) {
       send["Content-Type"] = encoded.headers.get("Content-Type");
       payload = new Uint8Array(await encoded.arrayBuffer());
     } else if (body && !raw) { send["Content-Type"] = "application/json"; payload = JSON.stringify(body); }
-    const request = () => mf.dispatchFetch(origin + path, { method:method ?? (body ? "POST" : "GET"), headers:{ ...send, ...headers }, body:payload });
-    // 大きすぎる送信は読み切らずに断るので、まれに送る側が先に「切れた」と報告する。そのときだけ送り直す
-    const res = await request().catch(e => tooBig ? request() : Promise.reject(e));
-    const type = res.headers.get("Content-Type") ?? "";
-    return { status:res.status, headers:res.headers, body:type.includes("json") ? await res.json() : new Uint8Array(await res.arrayBuffer()) };
+    const request = async () => {
+      const res = await mf.dispatchFetch(origin + path, { method:method ?? (body ? "POST" : "GET"), headers:{ ...send, ...headers }, body:payload });
+      const type = res.headers.get("Content-Type") ?? "";
+      return { status:res.status, headers:res.headers, body:type.includes("json") ? await res.json() : new Uint8Array(await res.arrayBuffer()) };
+    };
+    // 大きすぎる送信は読み切らずに断るので、送る側が 413 を読み終える前に「切れた」と報告することがある（Windows で多い）。
+    // そのときは 1 回だけ送り直し、それでも切れたら reset として返す。断られたことは、保存されていないことで確かめる
+    const cut = e => tooBig && /terminated|ECONNRESET|EPIPE|socket/i.test(`${e?.message} ${e?.cause?.code ?? ""} ${e?.cause?.message ?? ""}`);
+    return request().catch(e => cut(e) ? request().catch(e2 => cut(e2) ? { status:null, reset:true, headers:new Headers(), body:null } : Promise.reject(e2)) : Promise.reject(e));
   };
   return { mf, call, calls, origin, db:await mf.getD1Database("DB"), bucket:bucket ? await mf.getR2Bucket("BUCKET") : null, stop:() => mf.dispose() };
 }

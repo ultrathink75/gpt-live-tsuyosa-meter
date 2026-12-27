@@ -23,7 +23,7 @@ function drawCaptions(ctx, w, h, texts) {
 
 export class Recorder {
   /**
-   * @param {{context:AudioContext, audio:(MediaStream|AudioNode|null)[], frame:()=>({source:any, width:number, height:number, mirror:boolean, meters:object[], slips:object[], captions:string[], captionSpace:boolean}|null)}} input
+   * @param {{context:AudioContext, audio:(MediaStream|AudioNode|null)[], frame:()=>({source:any, width:number, height:number, mirror:boolean, meters:object[], slips:object[], captions:string[], captionSpace:boolean, banner?:string}|null)}} input
    */
   constructor({ context, audio, frame }) {
     const first = frame(), k = Math.min(1, 1280 / Math.max(first.width, first.height)), even = n => Math.max(160, Math.round(n * k / 2) * 2);
@@ -39,7 +39,8 @@ export class Recorder {
       if (f.mirror) { ctx.translate(w, 0); ctx.scale(-1, 1); }
       try { ctx.drawImage(f.source, view.x, view.y, view.w, view.h); } catch { /* 切り替え中のコマは飛ばす */ }
       ctx.restore();
-      hud.drawMeters({ now:performance.now(), area:{ x:0, y:0, w, h }, safe:{ x:0, y:0, w, h:h - (f.captionSpace ? Math.max(16, Math.min(w, h) * 0.036) * 4.5 : 0) }, view, meters:f.meters, slips:f.slips });
+      const top = hud.drawBanner({ area:{ x:0, y:0, w, h }, text:f.banner, scale:0.8 });
+      hud.drawMeters({ now:performance.now(), area:{ x:0, y:0, w, h }, safe:{ x:0, y:top, w, h:h - top - (f.captionSpace ? Math.max(16, Math.min(w, h) * 0.036) * 4.5 : 0) }, view, meters:f.meters, slips:f.slips });
       if (f.captions.length) drawCaptions(ctx, w, h, f.captions);
     };
     this.paint();

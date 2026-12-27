@@ -31,7 +31,7 @@ export function sessionConfig(options: Record<string, unknown>) {
   const speech = options.speech !== false, reconnect = options.reconnect === true;
   return {
     model: MODEL,
-    instructions: liveInstructions({ speech, estimatePerson: options.estimatePerson !== false, reconnect }),
+    instructions: liveInstructions({ mode: options.mode === "tipsy" ? "tipsy" : "power", speech, estimatePerson: options.estimatePerson !== false, reconnect }),
     input: speech && !reconnect ? greeting() : [],
     speech_eagerness: EAGERNESS.includes(String(options.eagerness)) ? String(options.eagerness) : "medium",
     audio: { output: { voice: VOICES.includes(String(options.voice)) ? String(options.voice) : VOICES[0] } },

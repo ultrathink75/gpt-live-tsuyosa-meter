@@ -1,5 +1,6 @@
 // 撮影。判定に使ったのと同じ瞬間の画像に、確定した値のメーターを描き込む。
 import { DIGITS, Hud, INK, METER_DONE, TEXT } from "./hud.js";
+import { valueOf } from "../shared/reading.js";
 
 const LONG = 1600, THUMB = 480;
 export function makeCanvas(w, h) { const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; }
@@ -35,10 +36,11 @@ function drawSlip(ctx, w, y, h, at, lang) {
   for (let x = step, i = 1; x < w; x += step, i++) ctx.fillRect(x, y + h * 0.05, Math.max(1, h * 0.022), h * (i % 5 ? 0.09 : 0.17));
   const base = y + h * 0.73;
   ctx.textBaseline = "alphabetic"; ctx.fillStyle = INK.navy; ctx.textAlign = "left";
-  ctx.font = `900 ${h * 0.4}px ${TEXT}, sans-serif`; ctx.fillText(lang === "en" ? "Tsuyosa Meter" : "ツヨサ計", h * 0.42, base);
+  ctx.font = `900 ${h * 0.4}px ${TEXT}, sans-serif`; const brand = lang === "en" ? "Tsuyosa Meter" : "ツヨサ計"; ctx.fillText(brand, h * 0.42, base);
   const d = new Date(at), two = n => String(n).padStart(2, "0");
   ctx.textAlign = "right"; ctx.font = `600 ${h * 0.44}px ${DIGITS}, ${TEXT}, sans-serif`;
-  ctx.fillText(`${d.getFullYear()}.${two(d.getMonth() + 1)}.${two(d.getDate())}  ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`, w - h * 0.42, base);
+  const stamp = `${d.getFullYear()}.${two(d.getMonth() + 1)}.${two(d.getDate())}  ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+  ctx.fillText(stamp, w - h * 0.42, base);
 }
 
 /**
@@ -49,7 +51,7 @@ export async function composePhoto({ still, meters, lang, at, seal = true }) {
   const { width:w, height:h } = still, slip = Math.round(Math.max(30, Math.min(w, h) * 0.066)), c = makeCanvas(w, h + slip), ctx = c.getContext("2d");
   ctx.drawImage(still, 0, 0);
   const area = { x:0, y:0, w, h }, now = 100_000, shownAt = now - METER_DONE - 1000;
-  new Hud(ctx).drawMeters({ now, area, view:area, meters:meters.map((m, i) => ({ ...m, lang, from:m.reading.previous?.power ?? 0, shownAt, sealAt:seal ? shownAt : null, phase:i })) });
+  new Hud(ctx).drawMeters({ now, area, view:area, meters:meters.map((m, i) => ({ ...m, lang, from:m.reading.previous ? valueOf(m.reading.previous) ?? 0 : 0, shownAt, sealAt:seal ? shownAt : null, phase:i })) });
   drawSlip(ctx, w, h, slip, at, lang);
   const small = grabStill(c, c.width, c.height, THUMB);
   const [image, thumb] = await Promise.all([toJpeg(c, 0.88), toJpeg(small, 0.8)]);

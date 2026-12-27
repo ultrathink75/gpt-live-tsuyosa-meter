@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { Response, SDP, jpeg, start, token, uuid } from "./helpers.mjs";
 
@@ -177,6 +178,29 @@ describe("画像の判定", () => {
     assert.match(sent.instructions, /frieza_1st_form: フリーザ/);
     assert.equal(r.body.subjects.length, 1);
   });
+  test("酔っ払い度では、手がかりだけを尋ねる指示と形に替え、年代や性別は尋ねない", async () => {
+    const { rid } = await open({ options:{ mode:"tipsy" } }), live = app.calls.at(-1).body.session;
+    assert.match(live.instructions, /映った大人や動物の「酔っ払い度」/);
+    assert.match(live.instructions, /一人にしないこと.*119 番/);
+    assert.match(live.instructions, /お酒を勧めません/);
+    assert.match(live.instructions, /飲んだら運転しないでください/);
+    assert.doesNotMatch(live.instructions, /武器/);
+    const person = { kind:"person", cues:["drink"] }, speech = [{ cue:"deny", quote:"酔ってない" }];
+    scanAnswer = () => message(JSON.stringify({ subjects:[person], speech }));
+    const r = await app.call("/api/scan", { body:{ rid, image, mode:"tipsy", heard:"酔ってないよ", estimatePerson:true } });
+    assert.deepEqual([r.body.subjects, r.body.speech, r.body.feast], [[person], speech, false]);
+    const sent = app.calls.at(-1).body, asked = Object.keys(sent.text.format.schema.properties.subjects.items.properties);
+    assert.deepEqual([sent.text.format.name, sent.text.format.strict, sent.store], ["tipsy_report", true, false]);
+    for (const key of ["age", "gender", "build", "muscle"]) assert.ok(!asked.includes(key), key);
+    assert.match(sent.instructions, /顔の赤さ、目つき、眠そうな様子/);
+    assert.match(sent.instructions, /小学生以下の子どもにはっきり見えるときだけ/);
+    assert.match(sent.input[0].content[0].text, /酔ってないよ/);
+    // 知らない値は、戦闘力として扱う
+    scanAnswer = () => message('{"subjects":[]}');
+    const other = await app.call("/api/scan", { body:{ rid, image, mode:"別のもの" } });
+    assert.equal(app.calls.at(-1).body.text.format.name, "subject_report");
+    assert.equal(other.body.speech, undefined);
+  });
   test("推定しない設定では、人の年代や性別を答えさせない", async () => {
     const { rid } = await open();
     await app.call("/api/scan", { body:{ rid, image, estimatePerson:false } });
@@ -213,6 +237,8 @@ describe("撮影の保管", () => {
     return { f, meta:full };
   };
   const save = async (...args) => { const { f, meta } = form(...args); return { meta, ...await app.call("/api/captures", { body:f, tooBig:args[1]?.length > 3_200_000 }) }; };
+
+  const ownerOf = async () => (await app.call("/api/config")).body;
 
   test("保存、一覧、画像の取得、削除", async () => {
     const saved = await save({ takenAt:Date.UTC(2026, 11, 25, 3, 4, 5) });
@@ -270,10 +296,43 @@ describe("撮影の保管", () => {
     assert.equal((await app.call("/api/captures?kind=animal")).body.captures.length, 17);
     assert.equal((await app.call("/api/captures?subject=" + subjectId)).body.captures.length, 1);
   });
+  test("酔っ払い度は戦闘力と別の列に残し、それぞれの順に並べられる", async () => {
+    const drunk = tipsy => reading({ mode:"tipsy", power:999, previousPower:5, tipsy, previousTipsy:20, displayJa:String(tipsy), traitsJa:"ごきげん風・ジョッキ／映像だけ" });
+    const at = Date.UTC(2026, 11, 26), saved = [];
+    for (const [i, r] of [drunk(48), reading({ power:300 }), drunk(85), drunk(101)].entries()) saved.push((await save({ takenAt:at + i * 1000, readings:[r] })).meta.id);
+    const ids = async query => (await app.call("/api/captures?" + query)).body.captures.map(c => c.id);
+    assert.deepEqual((await ids("sort=tipsy")).slice(0, 2), [saved[2], saved[0]]);
+    assert.equal((await ids("sort=power"))[0], saved[1]);
+    assert.deepEqual(await ids(""), saved.toReversed());
+    const all = (await app.call("/api/captures")).body.captures, first = all.find(c => c.id === saved[0]);
+    assert.deepEqual([first.power, first.readings[0].mode, first.readings[0].power, first.readings[0].tipsy, first.readings[0].previousTipsy], [null, "tipsy", null, 48, 20]);
+    assert.deepEqual([all.find(c => c.id === saved[1]).readings[0].mode, all.find(c => c.id === saved[1]).readings[0].tipsy], ["power", null]);
+    assert.equal(all.find(c => c.id === saved[3]).readings[0].tipsy, null);
+    assert.ok(all.every(c => !("place" in c)));
+    await app.call("/api/captures/delete", { body:{ ids:saved } });
+  });
+  test("前の版で作った表には列だけを足し、すでにある記録は変えない", async () => {
+    const old = await start();
+    try {
+      const schema = readFileSync(new URL("../src/schema.sql", import.meta.url), "utf8").replace(/^\s*--.*$/gm, "").replace(/\n\s*(?:mode|tipsy|previous_tipsy) [^\n]*/g, "");
+      assert.doesNotMatch(schema, /tipsy/);
+      await old.db.batch(schema.split(";").map(s => s.trim()).filter(Boolean).map(s => old.db.prepare(s)));
+      const { owner } = await ownerOf(), id = uuid();
+      await old.db.batch([
+        old.db.prepare("INSERT INTO captures VALUES (?,?,1764900000000,'k',10,10,5,'camera','new',216,0)").bind(id, owner),
+        old.db.prepare("INSERT INTO readings(capture_id,position,subject_id,kind,change,power,display_ja,display_en,title_ja,title_en) VALUES (?,0,?,'person','new',216,'216','216','男性','Male')").bind(id, uuid()),
+      ]);
+      // 同時に来ても、足し終わる
+      const lists = await Promise.all([1, 2, 3].map(() => old.call("/api/captures")));
+      for (const { status, body } of lists) assert.deepEqual([status, body.captures[0].power, body.captures[0].readings[0].mode, body.captures[0].readings[0].displayJa], [200, 216, "power", "216"]);
+      assert.equal((await old.call("/api/captures", { body:form({ readings:[reading({ mode:"tipsy", tipsy:36 })] }).f })).status, 201);
+    } finally { await old.stop(); }
+  });
   test("画像でない物、大きすぎる物、内容のおかしい物は断る", async () => {
     assert.equal((await save({}, new Uint8Array(600))).status, 400);
     assert.equal((await save({}, jpeg(3_000_001))).status, 400);
-    assert.equal((await save({}, jpeg(3_400_000))).status, 413);
+    const big = await save({}, jpeg(3_400_000));
+    assert.ok(big.status === 413 || big.reset, `413 か、読み切らずに切られるはず（${big.status}）`);
     assert.equal((await save({ id:"x" })).status, 400);
     assert.equal((await save({ readings:Array(5).fill(reading()) })).status, 400);
     assert.equal((await save({ readings:[reading({ kind:"robot" })] })).status, 400);
